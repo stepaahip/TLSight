@@ -1,0 +1,8 @@
+services:
+  ssl-monitor:
+    build: .
+    container_name: ssl-monitor
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    environment:
+      - SCHED_INTERVAL_SECONDS=${SCHED_INTERVAL_SECONDS:-300}

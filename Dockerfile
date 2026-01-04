@@ -1,0 +1,19 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Поставимо залежності
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Скопіюємо код
+COPY app ./app
+
+# Flask слухаємо на 0.0.0.0, щоб було доступно з Docker
+ENV FLASK_APP=app.main
+ENV FLASK_RUN_HOST=0.0.0.0
+ENV FLASK_RUN_PORT=8000
+
+EXPOSE 8000
+
+CMD ["python", "-m", "app.main"]
