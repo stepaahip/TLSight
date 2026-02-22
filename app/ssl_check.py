@@ -67,9 +67,13 @@ def _get_cert_info_from_der(der_bytes: bytes):
     """
     cert = x509.load_der_x509_certificate(der_bytes)
 
-    expiry_dt = cert.not_valid_after
-    if expiry_dt.tzinfo is None:
-        expiry_dt = expiry_dt.replace(tzinfo=timezone.utc)
+    # Новіші версії cryptography рекомендують ці поля з UTC
+    if hasattr(cert, "not_valid_after_utc"):
+        expiry_dt = cert.not_valid_after_utc
+    else:
+        expiry_dt = cert.not_valid_after
+        if expiry_dt.tzinfo is None:
+            expiry_dt = expiry_dt.replace(tzinfo=timezone.utc)
 
     # Робимо not_after_str у стилі OpenSSL
     not_after_str = expiry_dt.strftime("%b %d %H:%M:%S %Y GMT")

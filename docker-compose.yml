@@ -3,9 +3,39 @@ services:
     build: 
       context: .
       network: host
-    container_name: ssl-monitor
+    container_name: ssl-monitor-web
     ports:
       - "${APP_PORT:-8000}:8000"
     environment:
-      - SCHED_INTERVAL_SECONDS=${SCHED_INTERVAL_SECONDS:-300}
       - TZ=Europe/Kyiv
+      - DB_PATH=/data/app.db
+    command: >
+      sh -lc "mkdir -p /logs &&
+      gunicorn -w 1 --threads 8 -k gthread -b 0.0.0.0:8000
+      --timeout 120 --graceful-timeout 30 --keep-alive 2
+      --access-logfile /logs/access.log
+      --error-logfile /logs/gunicorn-error.log
+      --log-level info
+      app.main:app"
+    volumes:
+      - ssl_monitor_data:/data
+      - ./logs:/logs
+  ssl-monitor-scheduler:
+    build:
+      context: .
+      network: host
+    container_name: ssl-monitor-scheduler
+    environment:
+      - TZ=Europe/Kyiv
+      - DB_PATH=/data/app.db
+      - SCHED_INTERVAL_SECONDS=${SCHED_INTERVAL_SECONDS:-60}
+      - RUN_ON_STARTUP=1
+      - ENABLE_SCHEDULER=1
+    volumes:
+      - ssl_monitor_data:/data
+      - ./logs:/logs
+    command: ["python", "-m", "app.scheduler"]
+    restart: unless-stopped
+      
+volumes:
+  ssl_monitor_data:

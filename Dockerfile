@@ -24,4 +24,9 @@ EXPOSE 8000
 #CMD ["gunicorn", "--chdir", "/app", "--workers", "3", "--bind", "0.0.0.0:8000", "main:app"]
 #CMD ["gunicorn", "--workers", "3", "--bind", "0.0.0.0:8000", "--worker-tmp-dir", "/dev/shm", "app.main:app"]
 #CMD ["gunicorn", "--workers", "3", "--bind", "0.0.0.0:8000", "--worker-tmp-dir", "/dev/shm", "main:app"]
-CMD ["gunicorn", "--workers", "3", "--bind", "0.0.0.0:8000", "--worker-tmp-dir", "/dev/shm", "app.main:app"]
+#CMD ["gunicorn", "--workers", "3", "--bind", "0.0.0.0:8000", "--worker-tmp-dir", "/dev/shm", "app.main:app"]
+#CMD ["gunicorn", "-w", "1", "-b", "0.0.0.0:8000", "app.main:app"]
+#CMD ["gunicorn", "-w", "1", "-b", "0.0.0.0:8000", "--timeout", "120", "--graceful-timeout", "30", "app.main:app"]
+CMD ["gunicorn", "-w", "1", "-b", "0.0.0.0:8000", "--timeout", "120", "--graceful-timeout", "30", "--access-logfile", "/logs/access.log", "--error-logfile", "/logs/gunicorn-error.log", "--log-level", "info", "app.main:app"]
+
+
