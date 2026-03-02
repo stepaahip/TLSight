@@ -9,6 +9,14 @@ services:
     environment:
       - TZ=Europe/Kyiv
       - DB_PATH=/data/app.db
+      - FERNET_KEY=${FERNET_KEY}
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASSWORD=${SMTP_PASSWORD}
+      - SMTP_FROM=${SMTP_FROM}
+      - ALERT_TO=${ALERT_TO}
+      - SMTP_STARTTLS=${SMTP_STARTTLS:-1}
     command: >
       sh -lc "mkdir -p /logs &&
       gunicorn -w 1 --threads 8 -k gthread -b 0.0.0.0:8000
@@ -31,6 +39,14 @@ services:
       - SCHED_INTERVAL_SECONDS=${SCHED_INTERVAL_SECONDS:-60}
       - RUN_ON_STARTUP=1
       - ENABLE_SCHEDULER=1
+      - FERNET_KEY=${FERNET_KEY}
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASSWORD=${SMTP_PASSWORD}
+      - SMTP_FROM=${SMTP_FROM}
+      - ALERT_TO=${ALERT_TO}
+      - SMTP_STARTTLS=${SMTP_STARTTLS:-1}
     volumes:
       - ssl_monitor_data:/data
       - ./logs:/logs

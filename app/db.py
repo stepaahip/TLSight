@@ -1,63 +1,110 @@
 import os
 import sqlite3
 from datetime import datetime, timezone
+from typing import Optional
 
-
-def get_db_path() -> str:
-    return os.getenv("DB_PATH", "app.db")
-
-
-def get_conn() -> sqlite3.Connection:
-    """
-    Важливо для 2 контейнерів (web + scheduler):
-    - timeout: скільки чекати, якщо база зайнята
-    - WAL: дозволяє читати під час запису
-    - busy_timeout: скільки мс чекати lock, перш ніж падати з "database is locked"
-    """
-    conn = sqlite3.connect(get_db_path(), timeout=10)
-    conn.row_factory = sqlite3.Row
-
-    # PRAGMA краще виконувати на кожному конекті (простий варіант)
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA synchronous=NORMAL;")
-    conn.execute("PRAGMA busy_timeout=10000;")  # 10 секунд
-
-    return conn
+DB_PATH = os.getenv("DB_PATH", "/data/app.db")
 
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def get_conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+
+    # Важливо для паралельного читання/запису
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA synchronous=NORMAL;")
+    conn.execute("PRAGMA foreign_keys=ON;")
+    conn.execute("PRAGMA busy_timeout=3000;")  # 3s чекати, якщо БД зайнята
+    return conn
+
+
 def init_db() -> None:
     with get_conn() as conn:
+        # endpoints
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS endpoints (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                host TEXT NOT NULL,
-                port INTEGER NOT NULL DEFAULT 443,
-                connect_ip TEXT,
-                enabled INTEGER NOT NULL DEFAULT 1,
-                created_at TEXT NOT NULL
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              host TEXT NOT NULL,
+              port INTEGER NOT NULL DEFAULT 443,
+              connect_ip TEXT,
+              enabled INTEGER NOT NULL DEFAULT 1,
+              created_at TEXT NOT NULL
             )
             """
         )
 
+        # checks
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS checks (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                endpoint_id INTEGER NOT NULL,
-                checked_at TEXT NOT NULL,
-                days_left INTEGER,
-                expiry_utc TEXT,
-                issuer TEXT,
-                subject TEXT,
-                serial_number TEXT,
-                san TEXT,
-                error TEXT,
-                FOREIGN KEY(endpoint_id) REFERENCES endpoints(id)
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              endpoint_id INTEGER NOT NULL,
+              checked_at TEXT NOT NULL,
+              days_left INTEGER,
+              expiry_utc TEXT,
+              issuer TEXT,
+              subject TEXT,
+              serial_number TEXT,
+              san TEXT,
+              error TEXT,
+              FOREIGN KEY(endpoint_id) REFERENCES endpoints(id) ON DELETE CASCADE
             )
             """
         )
+
+        # ✅ settings: key/value
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS settings (
+              key TEXT PRIMARY KEY,
+              value TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            )
+            """
+        )
+
+        # ✅ alerts: історія листів
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS alerts (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              endpoint_id INTEGER NOT NULL,
+              kind TEXT NOT NULL,              -- expiring_30 / expired / recovered
+              sent_at TEXT NOT NULL,           -- UTC ISO
+              cert_expiry_utc TEXT,            -- щоб не дублювати для того ж серта
+              days_left INTEGER,
+              message TEXT,
+              FOREIGN KEY(endpoint_id) REFERENCES endpoints(id) ON DELETE CASCADE
+            )
+            """
+        )
+
+        # індекси щоб швидко діставати останні записи
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_checks_endpoint_time ON checks(endpoint_id, checked_at);")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_alerts_endpoint_time ON alerts(endpoint_id, sent_at);")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_alerts_endpoint_kind_exp ON alerts(endpoint_id, kind, cert_expiry_utc);")
+
+
+def set_setting(key: str, value: str) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO settings(key, value, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+              value = excluded.value,
+              updated_at = excluded.updated_at
+            """,
+            (key, value, utc_now_iso()),
+        )
+
+
+def get_setting(key: str) -> Optional[str]:
+    with get_conn() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else None
