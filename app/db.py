@@ -1,24 +1,23 @@
 import os
 import sqlite3
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 DB_PATH = os.getenv("DB_PATH", "/data/app.db")
 
 
 def utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def get_conn() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=False)
     conn.row_factory = sqlite3.Row
 
-    # Важливо для паралельного читання/запису
+    # Needed for concurrent reads and writes
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA synchronous=NORMAL;")
     conn.execute("PRAGMA foreign_keys=ON;")
-    conn.execute("PRAGMA busy_timeout=3000;")  # 3s чекати, якщо БД зайнята
+    conn.execute("PRAGMA busy_timeout=3000;")  # wait up to 3 s while the DB is busy
     return conn
 
 
@@ -57,7 +56,7 @@ def init_db() -> None:
             """
         )
 
-        # ✅ settings: key/value
+        # settings: key/value
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS settings (
@@ -68,7 +67,7 @@ def init_db() -> None:
             """
         )
 
-        # ✅ alerts: історія листів
+        # alerts: history of sent emails
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS alerts (
@@ -76,7 +75,7 @@ def init_db() -> None:
               endpoint_id INTEGER NOT NULL,
               kind TEXT NOT NULL,              -- expiring_30 / expired / recovered
               sent_at TEXT NOT NULL,           -- UTC ISO
-              cert_expiry_utc TEXT,            -- щоб не дублювати для того ж серта
+              cert_expiry_utc TEXT,            -- deduplicate per certificate
               days_left INTEGER,
               message TEXT,
               FOREIGN KEY(endpoint_id) REFERENCES endpoints(id) ON DELETE CASCADE
@@ -84,10 +83,18 @@ def init_db() -> None:
             """
         )
 
-        # індекси щоб швидко діставати останні записи
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_checks_endpoint_time ON checks(endpoint_id, checked_at);")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_alerts_endpoint_time ON alerts(endpoint_id, sent_at);")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_alerts_endpoint_kind_exp ON alerts(endpoint_id, kind, cert_expiry_utc);")
+        # indexes to fetch the latest rows fast
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_checks_endpoint_time"
+            " ON checks(endpoint_id, checked_at);"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_alerts_endpoint_time ON alerts(endpoint_id, sent_at);"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_alerts_endpoint_kind_exp"
+            " ON alerts(endpoint_id, kind, cert_expiry_utc);"
+        )
 
 
 def set_setting(key: str, value: str) -> None:
@@ -104,7 +111,7 @@ def set_setting(key: str, value: str) -> None:
         )
 
 
-def get_setting(key: str) -> Optional[str]:
+def get_setting(key: str) -> str | None:
     with get_conn() as conn:
         row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
         return row["value"] if row else None

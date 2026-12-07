@@ -1,14 +1,12 @@
-from datetime import datetime, timezone, timedelta
-from typing import Optional
+from datetime import UTC, datetime, timedelta
 
 from app.db import get_conn, utc_now_iso
 from app.mailer import send_email
 
-
 EXPIRY_THRESHOLDS = [30, 20, 10, 5, 1]
 
 
-def _get_last_check_before(conn, endpoint_id: int, checked_at_iso: str) -> Optional[dict]:
+def _get_last_check_before(conn, endpoint_id: int, checked_at_iso: str) -> dict | None:
     row = conn.execute(
         """
         SELECT checked_at, days_left, expiry_utc, error
@@ -38,7 +36,7 @@ def _alert_exists_for_same_cert(conn, endpoint_id: int, kind: str, cert_expiry_u
     return row is not None
 
 
-def _get_last_alert(conn, endpoint_id: int, kind: str) -> Optional[dict]:
+def _get_last_alert(conn, endpoint_id: int, kind: str) -> dict | None:
     row = conn.execute(
         """
         SELECT sent_at, cert_expiry_utc, days_left
@@ -55,8 +53,7 @@ def _get_last_alert(conn, endpoint_id: int, kind: str) -> Optional[dict]:
 
 def maybe_send_alert(endpoint_id: int, host: str, port: int, checked_at_iso: str) -> None:
     """
-    Після того як ми записали checks (новий рядок),
-    викликаємо це: воно вирішує чи треба слати лист.
+    Called after a new checks row was written; decides whether to send an email.
     """
     with get_conn() as conn:
         last = conn.execute(
@@ -73,7 +70,7 @@ def maybe_send_alert(endpoint_id: int, host: str, port: int, checked_at_iso: str
         if not last:
             return
 
-        # якщо перевірка впала з помилкою — поки не алертимо (можна буде додати потім)
+        # failed checks do not alert yet (roadmap Phase 6)
         if last["error"]:
             return
 
@@ -82,17 +79,16 @@ def maybe_send_alert(endpoint_id: int, host: str, port: int, checked_at_iso: str
 
         prev = _get_last_check_before(conn, endpoint_id, checked_at_iso)
 
-        # ---- 1) recovered (було expired або error, стало OK)
+        # ---- 1) recovered (was expired or error, now OK)
         prev_was_bad = False
-        if prev:
-            if prev.get("error"):
-                prev_was_bad = True
-            elif prev.get("days_left") is not None and int(prev["days_left"]) < 0:
-                prev_was_bad = True
+        if prev and (
+            prev.get("error") or (prev.get("days_left") is not None and int(prev["days_left"]) < 0)
+        ):
+            prev_was_bad = True
 
         if prev_was_bad and days_left >= 0:
             kind = "recovered"
-            # щоб не дублювати recovery на один і той же новий серт
+            # one recovery per new certificate
             if expiry_utc and not _alert_exists_for_same_cert(conn, endpoint_id, kind, expiry_utc):
                 subject = f"[SSL] RECOVERED: {host}:{port}"
                 body = (
@@ -108,13 +104,15 @@ def maybe_send_alert(endpoint_id: int, host: str, port: int, checked_at_iso: str
                 send_email(subject, body)
                 conn.execute(
                     """
-                    INSERT INTO alerts(endpoint_id, kind, sent_at, cert_expiry_utc, days_left, message)
+                    INSERT INTO alerts(
+                      endpoint_id, kind, sent_at, cert_expiry_utc, days_left, message
+                    )
                     VALUES (?, ?, ?, ?, ?, ?)
                     """,
                     (endpoint_id, kind, utc_now_iso(), expiry_utc, days_left, "recovered"),
                 )
 
-        # ---- 2) expiring warnings: 30/20/10/5/1 (1 раз на конкретний серт)
+        # ---- 2) expiring warnings: 30/20/10/5/1 (once per certificate)
         if days_left in [30, 20, 10, 5, 1] and expiry_utc:
             kind = f"expiring_{days_left}"
             if not _alert_exists_for_same_cert(conn, endpoint_id, kind, expiry_utc):
@@ -132,13 +130,15 @@ def maybe_send_alert(endpoint_id: int, host: str, port: int, checked_at_iso: str
                 send_email(subject, body)
                 conn.execute(
                     """
-                    INSERT INTO alerts(endpoint_id, kind, sent_at, cert_expiry_utc, days_left, message)
+                    INSERT INTO alerts(
+                      endpoint_id, kind, sent_at, cert_expiry_utc, days_left, message
+                    )
                     VALUES (?, ?, ?, ?, ?, ?)
                     """,
                     (endpoint_id, kind, utc_now_iso(), expiry_utc, days_left, "expiring"),
                 )
 
-        # ---- 3) expired reminders: раз на 7 днів
+        # ---- 3) expired reminders: every 7 days
         if days_left < 0:
             kind = "expired"
             last_alert = _get_last_alert(conn, endpoint_id, kind)
@@ -147,9 +147,9 @@ def maybe_send_alert(endpoint_id: int, host: str, port: int, checked_at_iso: str
             if last_alert:
                 sent_at = datetime.fromisoformat(last_alert["sent_at"])
                 if sent_at.tzinfo is None:
-                    sent_at = sent_at.replace(tzinfo=timezone.utc)
+                    sent_at = sent_at.replace(tzinfo=UTC)
 
-                if datetime.now(timezone.utc) - sent_at < timedelta(days=7):
+                if datetime.now(UTC) - sent_at < timedelta(days=7):
                     should_send = False
 
             if should_send:
@@ -167,7 +167,9 @@ def maybe_send_alert(endpoint_id: int, host: str, port: int, checked_at_iso: str
                 send_email(subject, body)
                 conn.execute(
                     """
-                    INSERT INTO alerts(endpoint_id, kind, sent_at, cert_expiry_utc, days_left, message)
+                    INSERT INTO alerts(
+                      endpoint_id, kind, sent_at, cert_expiry_utc, days_left, message
+                    )
                     VALUES (?, ?, ?, ?, ?, ?)
                     """,
                     (endpoint_id, kind, utc_now_iso(), expiry_utc, days_left, "expired reminder"),
