@@ -19,7 +19,7 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D5 | Full CI and release pipeline on GitHub (GHCR, multi-arch, SBOM, cosign) | Baseline |
 | D6 | SonarQube **not used** (baseline rule dropped) | Private repository; SonarQube Cloud is paid for private projects. Revisit if the repo becomes public |
 | D7 | Keep Flask, drop APScheduler, no `prometheus_client` | Fewer dependencies, no security gain from a rewrite (architecture §3, §11) |
-| D8 | Migrate existing data with versioned migrations | Keep endpoints and history |
+| D8 (revised 2026-12-07) | No migration of the legacy database: the new worker starts with an empty DB created by `001_initial`; endpoints are re-added by hand. Schema changes after that only through versioned migrations | Legacy data was stale test data (3 endpoints); the legacy volume was deleted 2026-12-07 |
 | D9 (was P1) | SMTP password from a Docker secret file, not in DB; remove Fernet/`FERNET_KEY` | Secret never stored in DB; removes the `FERNET_KEY` risk class |
 | D10 (was P3) | `edge` HAProxy container in front of web; web only on the internal network | Web without internet; edge timeouts; future TLS + auth point |
 | D11 (was P4) | Private target ranges (RFC 1918, ULA, CGNAT) denied by default; `ALLOW_PRIVATE_TARGETS=true` opt-in with startup WARNING | Secure default against SSRF |
@@ -60,14 +60,15 @@ changes are security fixes (port binding, secrets removed from web).
       Verified: `git log main -- .env logs` empty; gitleaks v8.30.1 over `main`: no leaks
       (the pre-rewrite history: 1 leak).
 - [~] Rotate the SMTP password (owner). `FERNET_KEY` stays until Phase 2 removes it.
-- [ ] Remove the local images `ssl-expiry-monitor_ssl-monitor*` (built with `COPY . .`, they
-      contain `.env`) and rebuild; delete the local branch `backup/pre-rewrite` and the stash
-      once no longer needed (both still contain the old `.env`; never push them).
+- [x] Remove the local images `ssl-expiry-monitor_ssl-monitor*` (built with `COPY . .`, they
+      contain `.env`). Verified: `docker images` lists none (removed by the owner 2026-12-07).
+- [ ] Delete the local branch `backup/pre-rewrite` and the stash once no longer needed (both
+      still contain the old `.env`; never push them, never `git push --all`).
 - [~] Publish the web port on `127.0.0.1` only (D2) and stop passing SMTP settings and secrets
       to web. Verified with `docker compose config`; check on the real host pending.
-- [ ] Back up the current DB and `FERNET_KEY`; test a restore on a copy. The DB is in WAL mode
-      with an un-checkpointed `-wal` file: use `sqlite3 .backup` (or the backup API), or copy
-      `app.db`, `-wal`, `-shm` with the services stopped.
+- [x] ~~Back up the current DB and `FERNET_KEY`~~ dropped by D8 (revised): the legacy volume
+      `ssl-expiry-monitor_ssl_monitor_data` was deleted 2026-12-07 with the owner's approval.
+      Verified: `docker volume ls` does not list it.
 - [ ] `SECURITY.md` (model, known limitations: no auth, localhost only; reporting contact, P9).
 - [x] `CHANGELOG.md`, this roadmap, `CLAUDE.md`, new README (current state and target).
       Root duplicates of `architecture.md`/`roadmap.md` and `README-OLD.md` removed; facts
@@ -75,8 +76,8 @@ changes are security fixes (port binding, secrets removed from web).
 - [x] Tag the legacy baseline `v0.1.0` (rewritten `main`, before this branch) for rollback.
       Verified: `git tag -n` (local tag, pushed together with `main`).
 
-Done when: `legacy-notes.md` matches the code; gitleaks clean; backup restore tested;
-localhost binding checked on the real host.
+Done when: `legacy-notes.md` matches the code; gitleaks clean; localhost binding checked on
+the real host.
 
 ## Phase 1 — Tooling and CI skeleton
 
@@ -106,18 +107,16 @@ Done when: CI green on `main`; Dependabot opens PRs; failing lint/test/scan bloc
 ## Phase 2 — Privilege split: worker as the only writer
 
 - [ ] Package layout `src/ssl_monitor/{common,web,worker}`.
-- [ ] Migration runner + `schema_migrations`; `001_baseline` adopts the existing schema
-      without changes (detect legacy tables, legacy-notes §3); backup before migrating.
-- [ ] Switch the journal mode from WAL to `DELETE` with exclusive access (checkpoint first,
-      web stopped); verify no `-wal`/`-shm` remain.
-- [ ] Migrations: FKs with `ON DELETE CASCADE` (table rebuild in SQLite; the real `checks`
-      table has no cascade), `alert_state`, `alerts_sent`, `worker_status`.
-- [ ] Migrate legacy `alerts` into `alerts_sent` and seed `alert_state` from it and the latest
-      check, so that no alert already sent is sent again after the upgrade (test: endpoint
-      with `expiring_30` sent → no email after migration).
+- [ ] Migration runner + `schema_migrations`; backup (SQLite backup API) before applying
+      pending migrations to a non-empty DB.
+- [ ] `001_initial` (D8): target schema from architecture §8 — `endpoints`, `checks` with
+      `ON DELETE CASCADE`, `alert_state`, `alerts_sent`, `worker_status`; journal mode `DELETE`.
+      No legacy tables (`settings`, `alerts`) and no legacy import; a DB that contains legacy
+      tables is refused with a clear error.
+- [ ] Migration tests: empty DB → latest; re-run is a no-op; a second test migration applies
+      on top of data without loss.
 - [ ] Port the legacy alert logic into the worker with D16 thresholds and P8 expired rule;
       the full state machine follows in Phase 6. Manual checks also evaluate alerts.
-- [ ] Test migrations on a copy of the real DB; row counts before/after.
 - [ ] Worker loop (no APScheduler): request processing every second, scheduled checks every
       `CHECK_INTERVAL_SECONDS`, SIGTERM → finish current check and exit, heartbeat file + DB row.
 - [ ] Request-file protocol (architecture §5) with strict validation, TTL, queue limits, atomic
@@ -126,15 +125,15 @@ Done when: CI green on `main`; Dependabot opens PRs; failing lint/test/scan bloc
       become requests; `202` + polling; UI shows pending state.
 - [ ] Integration test: web reads while worker writes; read-only mount works with `DELETE`
       journal mode (`SQLITE_BUSY` handled).
-- [ ] SMTP password from secret file (D9); migration drops the `settings` table (encrypted
-      password and SMTP copies) after the new path is verified; remove `FERNET_KEY`.
-- [ ] Rename `SCHED_INTERVAL_SECONDS` → `CHECK_INTERVAL_SECONDS` (old name read once with a
-      WARNING, removed at v1.0.0); drop the unused `ENABLE_SCHEDULER`.
+- [ ] SMTP password from secret file (D9), SMTP settings from env, nothing in the DB; remove
+      Fernet and `FERNET_KEY`.
+- [ ] Rename `SCHED_INTERVAL_SECONDS` → `CHECK_INTERVAL_SECONDS` (no compatibility: no
+      deployments to keep); drop the unused `ENABLE_SCHEDULER`.
 - [ ] Hard delete via cascade; test that no dependent rows remain.
 - [ ] `docs/configuration.md`, `.env.example`.
 
 Done when: all legacy features work through the new path; web has no code path that writes the
-DB; existing endpoints and history preserved on the real host.
+DB; endpoints added on the real host survive `docker compose up -d --force-recreate`.
 
 ## Phase 3 — Containers and network isolation
 

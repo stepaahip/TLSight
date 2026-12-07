@@ -183,13 +183,8 @@ migrations the worker writes a backup with the SQLite backup API to `/data/backu
 
 The visible row number in the UI is a presentation index only.
 
-Legacy tables (legacy-notes §3) and their fate:
-
-| Legacy | Target |
-|---|---|
-| `endpoints`, `checks` | kept; `checks` rebuilt with `ON DELETE CASCADE`, columns added by migrations |
-| `alerts` | rows copied to `alerts_sent`; `alert_state` seeded from them and the latest check so that nothing already sent is sent again; then dropped |
-| `settings` (SMTP copy, Fernet-encrypted password) | dropped after the secret-file path works (§10) |
+The legacy database (legacy-notes §3) is not migrated (roadmap D8): `001_initial` creates the
+target schema in an empty DB; a DB with legacy tables (`settings`, `alerts`) is refused.
 
 Journal mode: rollback journal (`DELETE`), not WAL, because a WAL reader needs to create or write
 the `-shm` file, which a `:ro` mount does not allow. Verify with an integration test in Phase 2.
@@ -217,8 +212,7 @@ States: `ok` → `expiring(threshold)` → `expired`; `error` after `ALERT_ERROR
 
 - SMTP password from a Docker secret file (`SMTP_PASSWORD_FILE=/run/secrets/smtp_password`),
   read by the worker only. It is not stored in the database, so `FERNET_KEY` is no longer needed.
-  The legacy `settings` table (encrypted value and copies of SMTP settings) is dropped by a
-  migration after the new path works (Phase 2).
+  The legacy `settings` table (Fernet-encrypted password) does not exist in the new schema.
 - Other SMTP settings (host, port, TLS mode, user, from, recipients) from environment variables.
 - Logs, API responses and request/result files never contain secrets. Values whose names look
   secret (`password`, `token`, `key`, `secret`, `auth`) and credentials in URLs are masked.

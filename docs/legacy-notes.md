@@ -40,6 +40,9 @@ Dependencies (`requirements.txt`, unpinned hashes): `Flask==3.0.3`, `APScheduler
 
 ## 3. Database (real volume, read 2026-12-06)
 
+The volume `ssl-expiry-monitor_ssl_monitor_data` was deleted on 2026-12-07 (owner decision,
+roadmap D8 revised: stale test data, not migrated). The notes below are kept for reference.
+
 - Journal mode **WAL** (file header bytes 18–19 = `2`); `app.db-wal` (≈160 KB) and
   `app.db-shm` exist and were not checkpointed. A copy of `app.db` alone is **not** a complete
   backup: use the SQLite backup API or `.backup`, or copy all three files with services stopped.
