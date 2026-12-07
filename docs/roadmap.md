@@ -83,28 +83,37 @@ the real host.
 
 ## Phase 1 — Tooling and CI skeleton
 
-- [ ] `pyproject.toml` with ruff (incl. `S` bandit rules) and pytest config.
-- [ ] `requirements/{web,worker,dev}.in` (direct deps only, each with a reason in a comment) →
+- [x] `pyproject.toml` with ruff (incl. `S` bandit rules) and pytest config.
+      Verified: `ruff check`, `ruff format --check`, `pytest` pass in `python:3.14-slim`.
+- [x] `requirements/{web,worker,dev}.in` (direct deps only, each with a reason in a comment) →
       `pip-compile --generate-hashes` → `.txt`; install with `--require-hashes`.
-- [ ] Upgrade code to Python 3.14; Flask ≥ 3.1 (needed for `TRUSTED_HOSTS`); drop the unused
-      APScheduler and the duplicate `prometheus_client` line; fix ruff findings (suppressions
-      only with `# noqa: S...` + why).
-- [ ] First unit tests: X.509 parsing on generated test certificates (RSA, EC, expired,
-      self-signed) created with `cryptography` in fixtures — no internet in tests.
-- [ ] `.github/workflows/ci.yml`: `permissions: contents: read`; ruff → pytest with coverage
-      (job summary) → `trivy config` → Trivy image scan from `docker save` tarball;
-      `concurrency` cancel; triggers: push on `main`, `pull_request`, weekly `schedule`.
-      All actions pinned by commit SHA with version comment; Trivy image pinned by digest.
-- [ ] `.github/dependabot.yml`: weekly pip, docker, docker-compose, github-actions; minor+patch
-      grouped; majors separate; Python held at 3.14.
-- [ ] gitleaks job in CI.
-- [ ] Check GitHub plan features for a private repo: rulesets/branch protection and Code
-      scanning (SARIF) may need a paid plan. If unavailable: SARIF kept as a workflow artifact,
-      Trivy table in the job summary, and the exception written in CLAUDE.md.
-- [ ] `docs/development.md`.
+      `prometheus-client` kept in `web.in` until Phase 2 (legacy `/metrics`, D7).
+      Verified: hash-checked install in the dev container and in the image build.
+- [x] Upgrade code to Python 3.14; Flask ≥ 3.1 (3.1.3); drop the unused APScheduler and the
+      duplicate `prometheus_client` line; fix ruff findings (no suppressions needed); legacy
+      comments translated to English; dead `getpeercert()` branch removed from `ssl_check.py`.
+      Legacy `Dockerfile`: `python:3.14-slim` by digest, OS updates, hash-checked install,
+      pip removed, only `app/` copied. Verified: image build + smoke test in a container
+      (`/health`, `/api/endpoints`, add endpoint, `/metrics`); real-host run pending (Phase 0).
+- [x] First unit tests: X.509 parsing (`src/ssl_monitor/worker/x509.py`) on certificates
+      generated in fixtures (RSA, EC issued by a CA, Ed25519, expired, self-signed, no SAN,
+      bad input) — no internet. Verified: 13 tests pass, coverage of the module 87 %.
+- [~] `.github/workflows/ci.yml`: `permissions: contents: read`; ruff → pytest with coverage
+      (job summary) → gitleaks → `trivy config` → Trivy image scan from `docker save` tarball
+      (SARIF artifact + table in the summary); `concurrency` cancel; triggers: push on `main`,
+      `pull_request`, weekly `schedule`, `workflow_call`. Actions pinned by SHA with version
+      comments; Trivy and gitleaks images by digest; `.trivyignore` DS-0002 (root, legacy
+      Dockerfile) until 2027-03-31. Verified locally: actionlint clean, every step's command
+      run locally and green (image: 0 HIGH/CRITICAL). Pending: first run on GitHub.
+- [~] `.github/dependabot.yml`: weekly pip, docker, docker-compose, github-actions; minor+patch
+      grouped; majors separate; Python held at 3.14. Pending: first Dependabot run on GitHub.
+- [~] gitleaks job in CI (full history). Verified locally: no leaks. Pending: GitHub run.
+- [x] GitHub plan: Free, private repo → no rulesets/branch protection, no Code scanning (D22);
+      exception in CLAUDE.md; SARIF as an artifact, Trivy table in the job summary.
+- [x] `docs/development.md`.
 
 Done when: CI green on `main`; Dependabot opens PRs; failing lint/test/scan blocks merge
-(by ruleset, or by documented discipline if rulesets are unavailable).
+(by documented discipline, D22).
 
 ## Phase 2 — Privilege split: worker as the only writer
 
