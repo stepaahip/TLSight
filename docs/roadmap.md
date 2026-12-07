@@ -31,13 +31,13 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D17 | Metrics are renamed freely in Phase 7, no compatibility aliases | Nothing consumes the legacy metrics yet |
 | D18 | Endpoints start on ports `443,8443` only (D12 default kept) | All current endpoints use 443 |
 | D19 | Unpushed commits containing `.env` and `logs/` rewritten before the first push; SMTP password rotated by the owner | Secret never reaches the remote |
+| D20 (was P8, 2026-12-07) | Expired alert: **one** email on entering `expired`, no weekly reminder | The certificate stays visible as expired in the UI and metrics; reminders are noise |
+| D21 (was P9, 2026-12-07) | Vulnerability reports through GitHub private vulnerability reporting. It is available for public repositories only, so while the repo is private, collaborators report to the owner directly on GitHub | Owner preference; no separate mailbox |
+| D22 (2026-12-07) | GitHub Free plan: no rulesets/branch protection and no Code scanning on the private repo. Exception recorded in CLAUDE.md; SARIF kept as a workflow artifact, Trivy table in the job summary; merge only with green CI (discipline) | Plan limits |
 
 ## Open proposals
 
-| # | Proposal | Needed by |
-|---|---|---|
-| P8 | Expired alert: **one** email on entering `expired` (architecture §9, recommended: the certificate is also visible as expired in the UI and metrics) vs. the legacy reminder every 7 days | Phase 2 (legacy port) / Phase 6 |
-| P9 | `SECURITY.md` reporting contact (email or GitHub private vulnerability reporting) | Phase 0 |
+None. New ones are added here before the phase that needs them.
 
 ---
 
@@ -59,7 +59,8 @@ changes are security fixes (port binding, secrets removed from web).
 - [x] Remove `.env` and `logs/` from the three unpushed commits (`git filter-repo`, D19).
       Verified: `git log main -- .env logs` empty; gitleaks v8.30.1 over `main`: no leaks
       (the pre-rewrite history: 1 leak).
-- [~] Rotate the SMTP password (owner). `FERNET_KEY` stays until Phase 2 removes it.
+- [x] Rotate the SMTP password (Google App Password). Verified: owner revoked the old one and
+      created a new one (2026-12-07). `FERNET_KEY` stays until Phase 2 removes it.
 - [x] Remove the local images `ssl-expiry-monitor_ssl-monitor*` (built with `COPY . .`, they
       contain `.env`). Verified: `docker images` lists none (removed by the owner 2026-12-07).
 - [ ] Delete the local branch `backup/pre-rewrite` and the stash once no longer needed (both
@@ -69,7 +70,8 @@ changes are security fixes (port binding, secrets removed from web).
 - [x] ~~Back up the current DB and `FERNET_KEY`~~ dropped by D8 (revised): the legacy volume
       `ssl-expiry-monitor_ssl_monitor_data` was deleted 2026-12-07 with the owner's approval.
       Verified: `docker volume ls` does not list it.
-- [ ] `SECURITY.md` (model, known limitations: no auth, localhost only; reporting contact, P9).
+- [x] `SECURITY.md` (model, known limitations: no auth, localhost only; reporting per D21).
+      Verified: reviewed against architecture §2 and legacy-notes.
 - [x] `CHANGELOG.md`, this roadmap, `CLAUDE.md`, new README (current state and target).
       Root duplicates of `architecture.md`/`roadmap.md` and `README-OLD.md` removed; facts
       moved to `legacy-notes.md`.
@@ -115,7 +117,7 @@ Done when: CI green on `main`; Dependabot opens PRs; failing lint/test/scan bloc
       tables is refused with a clear error.
 - [ ] Migration tests: empty DB → latest; re-run is a no-op; a second test migration applies
       on top of data without loss.
-- [ ] Port the legacy alert logic into the worker with D16 thresholds and P8 expired rule;
+- [ ] Port the legacy alert logic into the worker with D16 thresholds and D20 expired rule;
       the full state machine follows in Phase 6. Manual checks also evaluate alerts.
 - [ ] Worker loop (no APScheduler): request processing every second, scheduled checks every
       `CHECK_INTERVAL_SECONDS`, SIGTERM → finish current check and exit, heartbeat file + DB row.

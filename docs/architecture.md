@@ -199,8 +199,7 @@ States: `ok` → `expiring(threshold)` → `expired`; `error` after `ALERT_ERROR
   Thresholds use crossing semantics: the lowest threshold `>= days_left` that was not yet alerted
   for this certificate fires, even if no check ran on the exact day. Several thresholds crossed
   at once produce one alert (the lowest).
-- `expired` is sent once on entering the state (open proposal P8: once vs. a reminder every
-  7 days as in the legacy code).
+- `expired` is sent once on entering the state, no reminders (roadmap D20).
 - `recovery` is sent when the state returns to `ok`, or when the certificate fingerprint changes
   and the new certificate is `ok` (renewal). State resets then.
 - Alert state is updated in the same transaction as the check; the email is sent after commit

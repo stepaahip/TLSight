@@ -88,5 +88,5 @@ Local build from source: `docker compose -f docker-compose.yml -f docker-compose
 | `docs/configuration.md` | Environment variables and secrets (Phase 2) |
 | `docs/development.md` | Local setup, tests, dependency updates (Phase 1) |
 | `docs/releasing.md` | Release process and image verification (Phase 8) |
-| `SECURITY.md` | Security model, known limitations, reporting (Phase 0) |
+| [SECURITY.md](SECURITY.md) | Security model, known limitations, reporting |
 | [CHANGELOG.md](CHANGELOG.md) | Changes (Keep a Changelog) |
