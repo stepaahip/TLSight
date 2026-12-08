@@ -1,7 +1,6 @@
 import os
 import smtplib
 from email.message import EmailMessage
-from typing import Optional
 
 from cryptography.fernet import Fernet
 
@@ -27,9 +26,8 @@ def decrypt_secret(token: str) -> str:
 
 def bootstrap_smtp_settings_from_env() -> None:
     """
-    Дуже простий MVP:
-    якщо SMTP_* є в ENV — записуємо їх в settings.
-    Пароль шифруємо.
+    Simple MVP: copy SMTP_* from the environment into settings.
+    The password is stored encrypted.
     """
     host = os.getenv("SMTP_HOST", "").strip()
     user = os.getenv("SMTP_USER", "").strip()
@@ -62,7 +60,7 @@ def bootstrap_smtp_settings_from_env() -> None:
 
 def send_email(subject: str, body: str) -> None:
     """
-    Відправляє лист використовуючи налаштування з settings.
+    Send an email using the SMTP settings from the settings table.
     """
     smtp_host = get_setting("smtp_host")
     smtp_port = int(get_setting("smtp_port") or "587")
@@ -76,7 +74,7 @@ def send_email(subject: str, body: str) -> None:
         raise RuntimeError("SMTP is not configured (smtp_host/smtp_from/alert_to required)")
 
     smtp_password_enc = get_setting("smtp_password_enc")
-    smtp_password: Optional[str] = None
+    smtp_password: str | None = None
     if smtp_password_enc:
         smtp_password = decrypt_secret(smtp_password_enc)
 

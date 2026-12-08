@@ -1,0 +1,10 @@
+# Development and CI tools. Lock: requirements/dev.txt (pip-compile --generate-hashes).
+# Runtime deps are included so tests import the same versions as the images.
+-c web.txt
+-c worker.txt
+-r web.in
+-r worker.in
+pytest            # tests
+pytest-cov        # coverage report in CI
+ruff              # lint + format (incl. bandit S rules)
+pip-tools         # pip-compile for the lock files

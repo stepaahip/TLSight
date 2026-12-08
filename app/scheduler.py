@@ -1,10 +1,10 @@
 import os
 import time
 
-from app.db import init_db, get_conn, utc_now_iso
-from app.ssl_check import check_ssl_cert
-from app.mailer import bootstrap_smtp_settings_from_env
 from app.alerts import maybe_send_alert
+from app.db import get_conn, init_db, utc_now_iso
+from app.mailer import bootstrap_smtp_settings_from_env
+from app.ssl_check import check_ssl_cert
 
 
 def run_all_checks() -> None:
@@ -30,7 +30,8 @@ def run_all_checks() -> None:
                 conn.execute(
                     """
                     INSERT INTO checks (
-                      endpoint_id, checked_at, days_left, expiry_utc, issuer, subject, serial_number, san, error
+                      endpoint_id, checked_at, days_left, expiry_utc, issuer, subject,
+                      serial_number, san, error
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
                     """,
                     (
@@ -47,11 +48,11 @@ def run_all_checks() -> None:
 
             print(f"[scheduler] OK {host}:{port} days_left={result.days_left}")
 
-            # ✅ тут приймаємо рішення по листам
+            # decide whether to send an email
             try:
                 maybe_send_alert(endpoint_id, host, port, checked_at)
             except Exception as e:
-                # не валимо scheduler через email проблеми
+                # email problems must not stop the scheduler
                 print(f"[scheduler] ALERT ERROR {host}:{port} err={e}")
 
         except Exception as e:
@@ -66,7 +67,7 @@ def run_all_checks() -> None:
 def main() -> None:
     init_db()
 
-    # ✅ беремо SMTP конфіг з ENV і кладемо в settings (пароль шифруємо)
+    # copy SMTP settings from env into the settings table (password encrypted)
     bootstrap_smtp_settings_from_env()
 
     interval_seconds = int(os.getenv("SCHED_INTERVAL_SECONDS", "3600"))

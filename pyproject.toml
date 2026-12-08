@@ -1,0 +1,47 @@
+[project]
+name = "ssl-monitor"
+dynamic = ["version"]
+description = "Self-hosted TLS certificate expiry monitor"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.14,<3.15"
+
+# Dependencies live in requirements/*.in (locked with hashes), not here.
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+src = ["src", "app", "tests"]
+
+[tool.ruff.lint]
+select = [
+  "E", "W", "F",   # pycodestyle, pyflakes
+  "I",             # isort
+  "B",             # bugbear
+  "UP",            # pyupgrade
+  "S",             # bandit security rules
+  "SIM", "C4",     # simplifications, comprehensions
+  "DTZ",           # timezone-aware datetimes
+  "PT",            # pytest style
+  "RUF",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# assert is the pytest idiom; tests use generated certificates and local servers only.
+"tests/**" = ["S101"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+addopts = "-ra --strict-markers --strict-config"
+xfail_strict = true
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+branch = true
+# Legacy app/ is not measured: it is replaced in Phase 2 (docs/legacy-notes.md).
+source = ["ssl_monitor"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true

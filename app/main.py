@@ -1,16 +1,16 @@
+import logging
 import os
 import time
-import logging
 from logging.handlers import RotatingFileHandler
-from flask import Flask, jsonify, request, render_template, Response
 
-from prometheus_client import CollectorRegistry, Gauge, Counter, generate_latest, CONTENT_TYPE_LATEST
+from flask import Flask, Response, jsonify, render_template, request
+from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Gauge, generate_latest
 
+from app.db import get_conn, init_db, utc_now_iso
 from app.ssl_check import check_ssl_cert
-from app.db import init_db, get_conn, utc_now_iso
-
 
 # ---------- Logging ----------
+
 
 def setup_file_logging(app: Flask) -> None:
     log_dir = os.getenv("LOG_DIR", "/logs")
@@ -32,14 +32,14 @@ def setup_file_logging(app: Flask) -> None:
 
 # ---------- Prometheus metrics (build-on-request from DB) ----------
 
+
 def build_metrics_from_db() -> bytes:
     """
-    Ми НЕ тримаємо метрики як глобальний state.
-    На кожен GET /metrics:
-      - читаємо endpoints + останній check з DB
-      - будуємо registry з Gauge/Counter
-      - віддаємо generate_latest()
-    Для 10-15 доменів це супер-просто і стабільно.
+    Metrics are not kept as global state. On every GET /metrics:
+      - read endpoints + their latest check from the DB
+      - build a registry of gauges
+      - return generate_latest()
+    Simple and stable for 10-15 endpoints.
     """
     reg = CollectorRegistry()
 
@@ -71,14 +71,6 @@ def build_metrics_from_db() -> bytes:
     g_last_check_ts = Gauge(
         "ssl_cert_last_check_timestamp",
         "Latest check time as UTC unix timestamp",
-        ["endpoint_id", "host", "port", "connect_ip"],
-        registry=reg,
-    )
-
-    # Count of errors in checks table (cumulative)
-    c_check_errors_total = Counter(
-        "ssl_cert_check_errors_total",
-        "Total number of failed checks recorded in DB",
         ["endpoint_id", "host", "port", "connect_ip"],
         registry=reg,
     )
@@ -136,12 +128,13 @@ def build_metrics_from_db() -> bytes:
 
             # checked_at is ISO string from utc_now_iso(); we parse crudely:
             # expected "YYYY-MM-DDTHH:MM:SS+00:00" or "...Z" depending on your helper.
-            # To keep it simple and not add dependencies, we’ll handle two common cases.
+            # To keep it simple and not add dependencies, we'll handle two common cases.
             checked_at = r["last_checked_at"]
             ts = 0
             try:
                 # Example: 2026-02-22T03:47:31+00:00
                 import datetime as _dt
+
                 ts = int(_dt.datetime.fromisoformat(checked_at.replace("Z", "+00:00")).timestamp())
             except Exception:
                 ts = 0
@@ -153,24 +146,16 @@ def build_metrics_from_db() -> bytes:
         if expiry_utc:
             try:
                 import datetime as _dt
-                exp_ts = int(_dt.datetime.fromisoformat(expiry_utc.replace("Z", "+00:00")).timestamp())
+
+                exp_ts = int(
+                    _dt.datetime.fromisoformat(expiry_utc.replace("Z", "+00:00")).timestamp()
+                )
             except Exception:
                 exp_ts = 0
         g_expiry_ts.labels(*labels).set(exp_ts)
 
-        # errors total (counter)
-        # Counter не можна set(), тому робимо "inc(delta)" з 0.
-        # Щоб не тримати стан, ми інкрементнемо на error_count один раз на генерацію.
-        # Це означає: counter буде "накручуватись" кожен scrape -> НЕ ОК.
-        #
-        # Тому правильніше: НЕ робити Counter з DB без state.
-        # Замість цього робимо Gauge "ssl_cert_check_errors_count".
-        #
-        # Нижче залишу тільки gauge, а counter прибираю.
-        # (Пояснення залишив спеціально, щоб було зрозуміло чому.)
-        pass
-
-    # FIX: замість counter — Gauge count
+    # Failed checks as a gauge, not a counter: a counter rebuilt from the DB on every
+    # scrape cannot be set, only incremented, which would inflate it on each scrape.
     g_errors_count = Gauge(
         "ssl_cert_check_errors_count",
         "Number of failed checks recorded in DB (cumulative count)",
@@ -190,6 +175,7 @@ def build_metrics_from_db() -> bytes:
 
 # ---------- App ----------
 
+
 def create_app() -> Flask:
     app = Flask(__name__, template_folder="templates")
     setup_file_logging(app)
@@ -207,7 +193,9 @@ def create_app() -> Flask:
     def metrics():
         t0 = time.time()
         payload = build_metrics_from_db()
-        app.logger.info(f"metrics: served in {int((time.time()-t0)*1000)}ms bytes={len(payload)}")
+        app.logger.info(
+            f"metrics: served in {int((time.time() - t0) * 1000)}ms bytes={len(payload)}"
+        )
         return Response(payload, mimetype=CONTENT_TYPE_LATEST)
 
     @app.get("/api/endpoints")
@@ -239,27 +227,31 @@ def create_app() -> Flask:
         with get_conn() as conn:
             rows = conn.execute(query).fetchall()
 
-        app.logger.info(f"api_endpoints: db_done rows={len(rows)} in {int((time.time()-t0)*1000)}ms")
+        app.logger.info(
+            f"api_endpoints: db_done rows={len(rows)} in {int((time.time() - t0) * 1000)}ms"
+        )
 
         endpoints = []
         for r in rows:
-            endpoints.append({
-                "id": r["id"],
-                "host": r["host"],
-                "port": r["port"],
-                "connect_ip": r["connect_ip"],
-                "enabled": bool(r["enabled"]),
-                "created_at": r["created_at"],
-                "last_checked_at": r["last_checked_at"],
-                "last_days_left": r["last_days_left"],
-                "last_issuer": r["last_issuer"],
-                "last_subject": r["last_subject"],
-                "last_serial_number": r["last_serial_number"],
-                "last_san": (r["last_san"].split(",") if r["last_san"] else []),
-                "last_error": r["last_error"],
-            })
+            endpoints.append(
+                {
+                    "id": r["id"],
+                    "host": r["host"],
+                    "port": r["port"],
+                    "connect_ip": r["connect_ip"],
+                    "enabled": bool(r["enabled"]),
+                    "created_at": r["created_at"],
+                    "last_checked_at": r["last_checked_at"],
+                    "last_days_left": r["last_days_left"],
+                    "last_issuer": r["last_issuer"],
+                    "last_subject": r["last_subject"],
+                    "last_serial_number": r["last_serial_number"],
+                    "last_san": (r["last_san"].split(",") if r["last_san"] else []),
+                    "last_error": r["last_error"],
+                }
+            )
 
-        app.logger.info(f"api_endpoints: end total={int((time.time()-t0)*1000)}ms")
+        app.logger.info(f"api_endpoints: end total={int((time.time() - t0) * 1000)}ms")
         return jsonify({"endpoints": endpoints})
 
     @app.post("/api/endpoints")
@@ -329,7 +321,8 @@ def create_app() -> Flask:
                 conn.execute(
                     """
                     INSERT INTO checks (
-                      endpoint_id, checked_at, days_left, expiry_utc, issuer, subject, serial_number, san, error
+                      endpoint_id, checked_at, days_left, expiry_utc, issuer, subject,
+                      serial_number, san, error
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
                     """,
                     (
@@ -344,7 +337,10 @@ def create_app() -> Flask:
                     ),
                 )
 
-                app.logger.info(f"check: ok endpoint_id={endpoint_id} host={host}:{port} days_left={result.days_left}")
+                app.logger.info(
+                    f"check: ok endpoint_id={endpoint_id} host={host}:{port}"
+                    f" days_left={result.days_left}"
+                )
                 return jsonify({"status": "ok"})
 
             except Exception as e:
@@ -353,7 +349,9 @@ def create_app() -> Flask:
                     (endpoint_id, utc_now_iso(), str(e)),
                 )
 
-                app.logger.warning(f"check: fail endpoint_id={endpoint_id} host={host}:{port} error={e}")
+                app.logger.warning(
+                    f"check: fail endpoint_id={endpoint_id} host={host}:{port} error={e}"
+                )
                 return jsonify({"error": str(e)}), 500
 
     @app.get("/api/check")
@@ -381,5 +379,5 @@ def create_app() -> Flask:
     return app
 
 
-# потрібно gunicorn'у
+# Gunicorn entry point
 app = create_app()

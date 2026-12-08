@@ -1,0 +1,2 @@
+# Direct runtime dependencies of the worker image. Lock: requirements/worker.txt (pip-compile --generate-hashes).
+cryptography      # X.509 parsing; legacy Fernet until Phase 2 (roadmap D9)

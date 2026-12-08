@@ -13,14 +13,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.gitignore` and `.dockerignore` added: `.env`, secrets, databases and logs are no longer
   committed or copied into images.
 
+### Changed
+
+- Python 3.14, Flask 3.1, cryptography 51, Gunicorn 27 (hash-locked in `requirements/*.txt`).
+- Legacy image: base pinned by digest, OS security updates, hash-checked install, pip removed,
+  only `app/` copied into the image.
+- Legacy code comments translated to English; code formatted with ruff.
+
 ### Added
 
+- Tooling: `pyproject.toml` (ruff with bandit rules, pytest, coverage),
+  `requirements/{web,worker,dev}.in` with hashed lock files.
+- `ssl_monitor.worker.x509`: DER leaf parser (subject, issuer, serial, validity, SAN DNS/IP,
+  SHA-256 fingerprint, key type/size/curve, signature) with unit tests on generated certificates.
+- CI (`.github/workflows/ci.yml`): ruff, pytest with coverage summary, gitleaks, Trivy config
+  and image scan (SARIF artifact). Dependabot for pip, Docker, Compose and Actions.
+- `docs/development.md`, `SECURITY.md`.
 - Documentation: README, `CLAUDE.md`, `docs/architecture.md`, `docs/roadmap.md`,
   `docs/legacy-notes.md` (actual v0.1.0 behaviour and schema), this changelog.
 - `.env.example` lists all variables used by v0.1.x (without values).
 
 ### Removed
 
+- APScheduler (never used), duplicate `prometheus_client` requirement, `requirements.txt`.
+- Unused `ssl_cert_check_errors_total` metric (registered, never set).
 - Old Ukrainian README; its verified facts moved to `docs/legacy-notes.md`.
 
 ## [0.1.0] - 2026-12-06

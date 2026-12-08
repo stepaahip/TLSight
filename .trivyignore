@@ -1,0 +1,5 @@
+# Each entry: reason and an expiry date (exp:YYYY-MM-DD). Expired entries fail CI again.
+
+# Legacy Dockerfile runs as root. Fixed in Phase 3 (docker/web.Dockerfile and
+# docker/worker.Dockerfile, UID 10001), when this Dockerfile is removed.
+DS-0002 exp:2027-03-31

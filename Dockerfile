@@ -1,32 +1,28 @@
-FROM python:3.11-slim
+# Legacy image (v0.1.x) for both web and scheduler. Replaced in Phase 3 by
+# docker/web.Dockerfile and docker/worker.Dockerfile (non-root, read-only, health checks).
+FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /app
 
-# Поставимо залежності
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# OS security updates on top of the pinned base (Debian fixes land before a new base digest).
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 
-# Скопіюємо код
-#COPY app ./app
-#COPY app/ .
-COPY . .
+# Hash-checked install, then remove pip (and its vendored packages): not needed at runtime.
+COPY requirements/web.txt requirements/worker.txt /tmp/requirements/
+RUN pip install --require-hashes -r /tmp/requirements/web.txt -r /tmp/requirements/worker.txt \
+    && rm -rf /tmp/requirements \
+    && pip uninstall -y pip
 
-# Flask слухаємо на 0.0.0.0, щоб було доступно з Docker
-ENV FLASK_APP=app.main
-ENV FLASK_RUN_HOST=0.0.0.0
-ENV FLASK_RUN_PORT=8000
+COPY app ./app
 
 EXPOSE 8000
 
-#CMD ["python", "-m", "app.main"]
-#CMD ["gunicorn", "--bind", "0.0.0.0:8000", "main:app"]
-#CMD ["gunicorn", "--workers", "3", "--bind", "0.0.0.0:8000", "--worker-tmp-dir", "/dev/shm", "main:app"]
-#CMD ["gunicorn", "--chdir", "/app", "--workers", "3", "--bind", "0.0.0.0:8000", "main:app"]
-#CMD ["gunicorn", "--workers", "3", "--bind", "0.0.0.0:8000", "--worker-tmp-dir", "/dev/shm", "app.main:app"]
-#CMD ["gunicorn", "--workers", "3", "--bind", "0.0.0.0:8000", "--worker-tmp-dir", "/dev/shm", "main:app"]
-#CMD ["gunicorn", "--workers", "3", "--bind", "0.0.0.0:8000", "--worker-tmp-dir", "/dev/shm", "app.main:app"]
-#CMD ["gunicorn", "-w", "1", "-b", "0.0.0.0:8000", "app.main:app"]
-#CMD ["gunicorn", "-w", "1", "-b", "0.0.0.0:8000", "--timeout", "120", "--graceful-timeout", "30", "app.main:app"]
-CMD ["gunicorn", "-w", "1", "-b", "0.0.0.0:8000", "--timeout", "120", "--graceful-timeout", "30", "--access-logfile", "/logs/access.log", "--error-logfile", "/logs/gunicorn-error.log", "--log-level", "info", "app.main:app"]
-
-
+# Compose overrides the command for both services.
+CMD ["gunicorn", "-w", "1", "-k", "gthread", "--threads", "8", "-b", "0.0.0.0:8000", "app.main:app"]
