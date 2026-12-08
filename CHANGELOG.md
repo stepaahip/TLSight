@@ -15,12 +15,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Default host port is `8080` (`APP_PORT`, was `8000`); the container port stays `8000`.
 - Failed checks store and show a short reason ("DNS lookup failed: host not found",
   "Connection refused", "Connection timed out", "TLS handshake failed: ...") instead of the raw
   exception; the run endpoint answers `502` with host and port. The raw exception is logged.
 - UI: app version above the endpoint count, "Endpoints: N", `Last checked (UTC)` shown as
   `YYYY-MM-DD HH:MM:SS`, error badge and reason in the table, "Back to top" button.
 - `/health` includes the version.
+- Adding an endpoint that already exists (same host, port and connect IP; host
+  case-insensitive, trailing dot ignored) answers `409` with the existing id; the UI shows a
+  message and highlights the existing row. Hosts are stored lower-case. Create answers `201`
+  with the new id.
+- UI: search (host, IP, subject, issuer, error), sorting by host, port, connect IP and days
+  left (kept across reloads), table headers on one line, larger "Back to top" button (about 2x).
+
+### Fixed
+
+- Database connections were never closed (`with sqlite3.connect()` only commits); now
+  closed after each unit of work.
 - Python 3.14, Flask 3.1, cryptography 51, Gunicorn 27 (hash-locked in `requirements/*.txt`).
 - Legacy image: base pinned by digest, OS security updates, hash-checked install, pip removed,
   only `app/` copied into the image.

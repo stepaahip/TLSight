@@ -14,7 +14,7 @@ It also exports Prometheus metrics.
 
 What runs today: one image, two containers (`ssl-monitor-web`: Flask + Gunicorn;
 `ssl-monitor-scheduler`: check loop and email), SQLite on a Docker volume, UI on
-`127.0.0.1:8000`. Implemented: add, run, hard delete, ad hoc check, scheduled checks, email at
+`127.0.0.1:8080`. Implemented: add, run, hard delete, ad hoc check, scheduled checks, email at
 the 30-day threshold, `/metrics`. Not yet: enable/disable in the UI, certificate details,
 history view, trust status, input policy. Exact behaviour: [docs/legacy-notes.md](docs/legacy-notes.md).
 
@@ -22,7 +22,7 @@ history view, trust status, input policy. Exact behaviour: [docs/legacy-notes.md
 cp .env.example .env && chmod 600 .env   # fill in SMTP settings and FERNET_KEY
 docker compose config                    # check interpolation (shell values win over .env)
 docker compose up -d --build
-curl -f http://127.0.0.1:8000/health
+curl -f http://127.0.0.1:8080/health
 ```
 
 ## Features (target, see the roadmap for status)
@@ -31,7 +31,9 @@ curl -f http://127.0.0.1:8000/health
 - Scheduled and on-demand checks; ad hoc check of a host without saving it.
 - Certificate details: expiry, days left, subject, issuer, serial, SAN, SHA-256 fingerprint,
   key type and size, signature algorithm, presented chain, trust and hostname status.
-- Check history per endpoint.
+- A page per endpoint with certificate details, issuing CA, presented and verified chain and
+  history; download each certificate or the whole chain (PEM, DER, PEM bundle, PKCS#7, ZIP).
+- Search and sorting in the endpoint list; duplicates are refused.
 - Email alerts on thresholds (default 30/14/7/1 days), on expiry and on recovery, without
   duplicates.
 - Prometheus metrics at `/metrics`.
@@ -41,7 +43,7 @@ Each item is marked done in the roadmap only after it is verified.
 ## Architecture in one picture
 
 ```text
-browser ──► 127.0.0.1:8000 ──► edge (HAProxy) ──► web (Flask, read-only DB, no internet)
+browser ──► 127.0.0.1:8080 ──► edge (HAProxy) ──► web (Flask, read-only DB, no internet)
                                                       │ request files (shared volume)
                                                       ▼
                                               worker (only DB writer, TLS checks, SMTP)
@@ -69,11 +71,11 @@ docker compose up -d
 docker compose ps                        # all services should be healthy
 ```
 
-Open <http://127.0.0.1:8000>.
+Open <http://127.0.0.1:8080>.
 
 ```bash
-curl -f http://127.0.0.1:8000/health
-curl -s http://127.0.0.1:8000/metrics
+curl -f http://127.0.0.1:8080/health
+curl -s http://127.0.0.1:8080/metrics
 ```
 
 Local build from source: `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build`.

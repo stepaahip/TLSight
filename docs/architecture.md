@@ -27,7 +27,7 @@ Main risks:
 
 | Component | Image | Responsibilities | Network | Data access | Secrets |
 |---|---|---|---|---|---|
-| `edge` | `ssl-monitor-edge` (HAProxy, official Alpine base) | Only published port (`127.0.0.1:8000`); timeouts; security headers; later TLS and auth | `frontend` (bridge) + `app` (internal) | none | none (later: auth config) |
+| `edge` | `ssl-monitor-edge` (HAProxy, official Alpine base) | Only published port (`127.0.0.1:8080` by default, `APP_PORT`); timeouts; security headers; later TLS and auth | `frontend` (bridge) + `app` (internal) | none | none (later: auth config) |
 | `web` | `ssl-monitor-web` (Flask + Gunicorn `gthread`) | UI, read API, `/metrics`, `/health`; writes request files | `app` (internal, no internet) | DB read-only; `ipc` rw | none |
 | `worker` | `ssl-monitor-worker` (plain Python process) | Scheduler loop, TLS checks, X.509 parsing, alerts, SMTP, DB migrations, request processing | `egress` (bridge, outbound only, no published ports) | DB read-write (only writer); `ipc` rw | SMTP password (Docker secret file) |
 
@@ -61,7 +61,7 @@ Starlette + Uvicorn would mean a rewrite without a security gain for this size.
 | `user` | haproxy image user (non-root) | `10001:10001` | `10001:10001` |
 | `read_only: true` + `tmpfs: /tmp` | yes | yes | yes |
 | `cap_drop: [ALL]`, `no-new-privileges:true` | yes | yes | yes |
-| `ports` | `127.0.0.1:${APP_PORT:-8000}:8000` | – | – |
+| `ports` | `127.0.0.1:${APP_PORT:-8080}:8000` | – | – |
 | `networks` | `frontend`, `app` | `app` | `egress` |
 | volumes | – | `data:/data:ro`, `ipc:/ipc`, `./logs/web:/logs` | `data:/data`, `ipc:/ipc`, `./logs/worker:/logs` |
 | `secrets` | – | – | `smtp_password` |
@@ -180,8 +180,11 @@ migrations the worker writes a backup with the SQLite backup API to `/data/backu
 
 | Table | Purpose |
 |---|---|
-| `endpoints` | `id` (stable PK, never renumbered), `host`, `port`, `connect_ip`, `enabled`, timestamps |
+| `endpoints` | `id` (stable PK, never renumbered), `host` (lower-case, no trailing dot), `port`, `connect_ip`, `enabled`, timestamps; unique `(host, port, connect_ip)` |
 | `checks` | one row per check: result, error, expiry, identity fields, `trust_status`, `details_json`; FK → endpoints `ON DELETE CASCADE` |
+| `certificates` | raw DER per distinct certificate, keyed by SHA-256 fingerprint (downloads, roadmap D25) |
+| `check_certificates` | which certificates a check saw: chain kind (`presented`/`verified`), position; FK cascade from `checks` |
+| `chain_bundles` | PKCS#7 per distinct chain, built by the worker (web has no `cryptography`) |
 | `alert_state` | per endpoint: current state, last threshold alerted, certificate fingerprint, consecutive failures; FK cascade |
 | `alerts_sent` | log of sent/failed alerts; FK cascade |
 | `worker_status` | heartbeat, version, last cycle time (shown in UI and metrics) |
