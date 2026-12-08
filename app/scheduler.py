@@ -4,7 +4,7 @@ import time
 from app.alerts import maybe_send_alert
 from app.db import get_conn, init_db, utc_now_iso
 from app.mailer import bootstrap_smtp_settings_from_env
-from app.ssl_check import check_ssl_cert
+from app.ssl_check import check_ssl_cert, describe_check_error
 
 
 def run_all_checks() -> None:
@@ -56,12 +56,13 @@ def run_all_checks() -> None:
                 print(f"[scheduler] ALERT ERROR {host}:{port} err={e}")
 
         except Exception as e:
+            message = describe_check_error(e)
             with get_conn() as conn:
                 conn.execute(
                     "INSERT INTO checks (endpoint_id, checked_at, error) VALUES (?, ?, ?)",
-                    (endpoint_id, checked_at, str(e)),
+                    (endpoint_id, checked_at, message),
                 )
-            print(f"[scheduler] FAIL {host}:{port} error={e}")
+            print(f"[scheduler] FAIL {host}:{port} error={message!r} exc={e!r}")
 
 
 def main() -> None:

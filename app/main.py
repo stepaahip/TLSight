@@ -7,7 +7,8 @@ from flask import Flask, Response, jsonify, render_template, request
 from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Gauge, generate_latest
 
 from app.db import get_conn, init_db, utc_now_iso
-from app.ssl_check import check_ssl_cert
+from app.ssl_check import check_ssl_cert, describe_check_error
+from app.version import version_string
 
 # ---------- Logging ----------
 
@@ -183,11 +184,11 @@ def create_app() -> Flask:
 
     @app.get("/")
     def index():
-        return render_template("index.html")
+        return render_template("index.html", app_version=version_string())
 
     @app.get("/health")
     def health():
-        return {"status": "ok"}
+        return {"status": "ok", "version": version_string()}
 
     @app.get("/metrics")
     def metrics():
@@ -344,15 +345,18 @@ def create_app() -> Flask:
                 return jsonify({"status": "ok"})
 
             except Exception as e:
+                message = describe_check_error(e)
                 conn.execute(
                     "INSERT INTO checks (endpoint_id, checked_at, error) VALUES (?, ?, ?)",
-                    (endpoint_id, utc_now_iso(), str(e)),
+                    (endpoint_id, utc_now_iso(), message),
                 )
 
                 app.logger.warning(
-                    f"check: fail endpoint_id={endpoint_id} host={host}:{port} error={e}"
+                    f"check: fail endpoint_id={endpoint_id} host={host}:{port}"
+                    f" error={message!r} exc={e!r}"
                 )
-                return jsonify({"error": str(e)}), 500
+                # 502: the check itself worked, the remote endpoint failed.
+                return jsonify({"error": message, "host": host, "port": port}), 502
 
     @app.get("/api/check")
     def api_check():
@@ -374,7 +378,8 @@ def create_app() -> Flask:
             result = check_ssl_cert(host=host, port=port, connect_ip=connect_ip, timeout=5)
             return jsonify(result.__dict__)
         except Exception as e:
-            return jsonify({"error": str(e)}), 500
+            app.logger.warning(f"adhoc_check: fail host={host}:{port} exc={e!r}")
+            return jsonify({"error": describe_check_error(e), "host": host, "port": port}), 502
 
     return app
 

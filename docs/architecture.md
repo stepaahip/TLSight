@@ -128,7 +128,13 @@ the result arrives or times out.
 - Always denied: loopback, link-local (incl. `169.254.169.254`), multicast, unspecified,
   reserved, IPv4-mapped/compat forms of denied addresses.
 - Private ranges (RFC 1918, ULA `fc00::/7`, CGNAT `100.64.0.0/10`) are denied by default.
-  `ALLOW_PRIVATE_TARGETS=true` allows them (internal certificates) and logs a WARNING at startup.
+  `ALLOWED_PRIVATE_NETWORKS` (comma-separated CIDRs, e.g. `10.29.0.0/16,10.30.0.0/16`)
+  allows only those networks (internal certificates) and logs a WARNING at startup listing them.
+  Loopback and link-local stay denied even if listed (startup error). Roadmap D23.
+- The Compose networks of this project use fixed subnets that do not overlap
+  `ALLOWED_PRIVATE_NETWORKS` (checked at worker startup), so allowing internal networks never
+  lets the checker reach the project's own containers. Note: Docker's default address pools are
+  in `172.17.0.0/12`, which contains `10.29/16` and `10.30/16`.
 - Timeouts: connect 5 s, handshake 5 s. Peer certificate size capped.
 - The same policy applies to stored endpoints at check time, not only when they are added.
   A denied stored endpoint produces a failed check (`error="target denied: <reason>"`) that is
@@ -215,8 +221,8 @@ States: `ok` → `expiring(threshold)` → `expired`; `error` after `ALERT_ERROR
 - Other SMTP settings (host, port, TLS mode, user, from, recipients) from environment variables.
 - Logs, API responses and request/result files never contain secrets. Values whose names look
   secret (`password`, `token`, `key`, `secret`, `auth`) and credentials in URLs are masked.
-- Less safe options are opt-in and logged as WARNING at startup (`ALLOW_PRIVATE_TARGETS`, any
-  future `UNMASK_*`).
+- Less safe options are opt-in and logged as WARNING at startup (`ALLOWED_PRIVATE_NETWORKS`,
+  any future `UNMASK_*`).
 
 ## 11. Logging and metrics
 
