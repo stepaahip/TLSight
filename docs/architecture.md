@@ -1,0 +1,265 @@
+# Architecture
+
+Target design. Parts not yet implemented are marked in [roadmap.md](roadmap.md); the code as it
+was before the restructuring is described in [legacy-notes.md](legacy-notes.md). Where this
+document and the code disagree, the code is the fact; fix the document or open a roadmap item.
+
+## 1. Scope
+
+- Small infrastructure: ~10–15 endpoints. 500 domains was only a hypothetical upper bound.
+- Non-goals: microservices, an external database server, a frontend framework or build pipeline,
+  Kubernetes, thousands of endpoints, STARTTLS protocols (SMTP 587, IMAP 143, etc.).
+
+## 2. Threat model (why the split)
+
+The service opens TCP/TLS connections to hosts supplied by a user and holds SMTP credentials.
+Main risks:
+
+| Risk | Example | Control |
+|---|---|---|
+| SSRF / internal scanning | `connect_ip=169.254.169.254`, `localhost:6379`, port sweeps | Target policy in the worker (§6); web has no network to reach anything |
+| Secret theft | Exploit in the web process reads the SMTP password | Secrets only in the worker; web never sees them |
+| Silent failure | Endpoint disabled, deleted or alert state corrupted → certificate expires unnoticed | Web cannot write the DB; actions are validated requests; deletes are logged |
+| Pivot | RCE in Flask/Werkzeug used to reach the host network | Web is on an internal network only; non-root, read-only rootfs, no capabilities |
+| Cross-site actions / DNS rebinding | A website makes the browser call `POST /api/...` | `Host` allow list, required custom header on state-changing requests |
+
+## 3. Components
+
+| Component | Image | Responsibilities | Network | Data access | Secrets |
+|---|---|---|---|---|---|
+| `edge` | `ssl-monitor-edge` (HAProxy, official Alpine base) | Only published port (`127.0.0.1:8000`); timeouts; security headers; later TLS and auth | `frontend` (bridge) + `app` (internal) | none | none (later: auth config) |
+| `web` | `ssl-monitor-web` (Flask + Gunicorn `gthread`) | UI, read API, `/metrics`, `/health`; writes request files | `app` (internal, no internet) | DB read-only; `ipc` rw | none |
+| `worker` | `ssl-monitor-worker` (plain Python process) | Scheduler loop, TLS checks, X.509 parsing, alerts, SMTP, DB migrations, request processing | `egress` (bridge, outbound only, no published ports) | DB read-write (only writer); `ipc` rw | SMTP password (Docker secret file) |
+
+Two Python images instead of one: `web` does not need `cryptography` or network code, `worker`
+does not need Flask or Gunicorn. Each image contains only its own dependencies.
+
+### Why HAProxy in front of web
+
+Docker does not publish ports for a container attached only to an `internal: true` network.
+To keep `web` without internet access and still reachable from the host, `edge` sits on both
+networks. It also gives client/server timeouts (protecting Gunicorn from slow or idle clients,
+see design history) and is where TLS and authentication are added before network exposure.
+Its config is validated at build time (`haproxy -c`).
+
+### Why no APScheduler
+
+The worker needs one loop: process request files every second, run scheduled checks every
+`CHECK_INTERVAL_SECONDS`. A loop with `threading.Event.wait()` does this, handles SIGTERM
+cleanly and removes a dependency.
+
+### Why Flask (not FastAPI/Starlette)
+
+Existing code is Flask; the web part becomes small (read-only views, request files). Flask ≥ 3.1
+has `TRUSTED_HOSTS` for the Host allow list, Jinja2 auto-escapes, no async stack is needed.
+Starlette + Uvicorn would mean a rewrite without a security gain for this size.
+
+## 4. Compose layout (target)
+
+| Setting | edge | web | worker |
+|---|---|---|---|
+| `user` | haproxy image user (non-root) | `10001:10001` | `10001:10001` |
+| `read_only: true` + `tmpfs: /tmp` | yes | yes | yes |
+| `cap_drop: [ALL]`, `no-new-privileges:true` | yes | yes | yes |
+| `ports` | `127.0.0.1:${APP_PORT:-8000}:8000` | – | – |
+| `networks` | `frontend`, `app` | `app` | `egress` |
+| volumes | – | `data:/data:ro`, `ipc:/ipc`, `./logs/web:/logs` | `data:/data`, `ipc:/ipc`, `./logs/worker:/logs` |
+| `secrets` | – | – | `smtp_password` |
+| healthcheck | HTTP to web via proxy | `GET /health` (Python urllib) | heartbeat file age in `/tmp` |
+| `depends_on` | web healthy | worker healthy (schema migrated) | – |
+
+Common: fixed project `name: ssl-monitor`, `restart: unless-stopped`, `stop_grace_period: 30s`,
+logging `json-file` with `max-size: 10m`, `max-file: 3`. Images pinned by tag + digest.
+`docker-compose.yml` uses published images; `docker-compose.dev.yml` adds `build:` with local
+image names. Optional `sqlite` tool service in a `profiles: [tools]` section: DB mounted `:ro`,
+`network_mode: none`.
+
+`web` and `worker` share UID `10001` because they share the `ipc` volume.
+
+## 5. Request-file protocol (web → worker)
+
+Directory layout on the `ipc` volume:
+
+```text
+/ipc/requests/   web writes, worker reads and deletes
+/ipc/results/    worker writes, web reads and deletes
+```
+
+Writing is atomic: write `<id>.json.tmp`, `fsync`, rename to `<id>.json`. Readers ignore `*.tmp`.
+
+Request:
+
+```json
+{"v": 1, "id": "<uuid4>", "action": "check_endpoint", "created_at": "2026-12-06T12:00:00Z",
+ "params": {"endpoint_id": 3}}
+```
+
+| Action | Params | Result |
+|---|---|---|
+| `add_endpoint` | `host`, `port`, `connect_ip` (optional) | new endpoint id |
+| `update_endpoint` | `endpoint_id`, `enabled` (bool) | ok |
+| `delete_endpoint` | `endpoint_id` | ok (hard delete, cascades) |
+| `check_endpoint` | `endpoint_id` | check id |
+| `adhoc_check` | `host`, `port`, `connect_ip` (optional) | check summary (not stored) |
+| `send_test_email` | none | ok / SMTP error text (no secrets) |
+
+Worker validation (everything else is rejected and logged):
+
+- file ≤ 4 KiB, valid JSON object, no unknown keys;
+- `v == 1`; `id` matches the UUID4 regex and equals the file name;
+- `action` from the allow list; params checked per action: `endpoint_id` a positive `int`
+  (not `bool`), `enabled` a real `bool`, `host`/`port`/`connect_ip` by the target policy (§6);
+- `created_at` not older than `REQUEST_TTL_SECONDS` (default 60) and not in the future;
+- at most `MAX_PENDING_REQUESTS` (default 20) files processed; extra files are deleted and logged.
+
+Results are deleted by web after it serves them, and by the worker after `RESULT_TTL_SECONDS`
+(default 120). Web limits pending requests too and answers `429` when the queue is full.
+
+API flow: `POST /api/...` → `202 {"request_id": ...}` → UI polls `GET /api/requests/<id>` until
+the result arrives or times out.
+
+## 6. Target policy (SSRF control, worker side)
+
+- `host`: ASCII only (IDN as punycode), lower-cased, RFC 1123 labels, ≤ 253 chars.
+- `port`: integer in `ALLOWED_PORTS` (default `443,8443`).
+- `connect_ip`: optional; must parse as IPv4/IPv6.
+- The worker resolves `host` once (if no `connect_ip`), checks **every** resulting address and
+  connects to the checked address (no second resolution → no DNS rebinding between check and use).
+- Always denied: loopback, link-local (incl. `169.254.169.254`), multicast, unspecified,
+  reserved, IPv4-mapped/compat forms of denied addresses.
+- Private ranges (RFC 1918, ULA `fc00::/7`, CGNAT `100.64.0.0/10`) are denied by default.
+  `ALLOW_PRIVATE_TARGETS=true` allows them (internal certificates) and logs a WARNING at startup.
+- Timeouts: connect 5 s, handshake 5 s. Peer certificate size capped.
+- The same policy applies to stored endpoints at check time, not only when they are added.
+  A denied stored endpoint produces a failed check (`error="target denied: <reason>"`) that is
+  visible in the UI and metrics and counts toward the error alert; it is never skipped silently.
+
+## 7. TLS check
+
+1. TCP connect to the validated address; TLS handshake with `server_hostname=host` (SNI).
+2. First handshake with `CERT_NONE` to read any certificate (expired, self-signed, wrong host).
+3. Second handshake with the system trust store, `CERT_REQUIRED` and hostname check, to get
+   `trust_status` (`trusted` / `untrusted` / `hostname_mismatch` / `error` with reason).
+4. Python 3.13+ provides `SSLSocket.get_unverified_chain()` (chain as sent by the server) and
+   `get_verified_chain()` (chain built to a trusted root). Both are stored; they are not the same
+   thing and the UI labels them separately.
+5. Leaf and chain parsed with `cryptography` (UTC-aware `not_valid_*_utc` properties).
+
+`details_json` (per check), field names final in Phase 5:
+
+```json
+{
+  "version": "v3",
+  "serial_hex": "...", "serial_decimal": "...",
+  "fingerprint_sha256": "...",
+  "public_key": {"type": "RSA", "bits": 2048, "curve": null},
+  "signature_hash": "sha256", "signature_algorithm_oid": "1.2.840.113549.1.1.11",
+  "signature_algorithm_name": "sha256WithRSAEncryption",
+  "not_before_utc": "...", "not_after_utc": "...",
+  "san_dns": [], "san_ip": [],
+  "aia_ca_issuers": [], "ocsp_urls": [],
+  "presented_chain": [{"subject": "...", "issuer": "...", "not_after_utc": "...", "fingerprint_sha256": "..."}],
+  "verified_chain": []
+}
+```
+
+Unknown values are `null`, never `0` or `""`. An empty `presented_chain` only means the server
+sent the leaf alone; it is not proof that intermediates are missing from anything else.
+
+## 8. Data model (target)
+
+SQLite, `PRAGMA foreign_keys=ON`, `busy_timeout` 2000 ms. Versioned migrations in
+`worker/migrations/NNN_name.sql`, table `schema_migrations(version, applied_at)`. Before applying
+migrations the worker writes a backup with the SQLite backup API to `/data/backups/`.
+
+| Table | Purpose |
+|---|---|
+| `endpoints` | `id` (stable PK, never renumbered), `host`, `port`, `connect_ip`, `enabled`, timestamps |
+| `checks` | one row per check: result, error, expiry, identity fields, `trust_status`, `details_json`; FK → endpoints `ON DELETE CASCADE` |
+| `alert_state` | per endpoint: current state, last threshold alerted, certificate fingerprint, consecutive failures; FK cascade |
+| `alerts_sent` | log of sent/failed alerts; FK cascade |
+| `worker_status` | heartbeat, version, last cycle time (shown in UI and metrics) |
+| `schema_migrations` | applied migrations |
+
+The visible row number in the UI is a presentation index only.
+
+The legacy database (legacy-notes §3) is not migrated (roadmap D8): `001_initial` creates the
+target schema in an empty DB; a DB with legacy tables (`settings`, `alerts`) is refused.
+
+Journal mode: rollback journal (`DELETE`), not WAL, because a WAL reader needs to create or write
+the `-shm` file, which a `:ro` mount does not allow. Verify with an integration test in Phase 2.
+Write volume is tiny, so WAL gives no benefit here.
+
+## 9. Alerts (state machine)
+
+States: `ok` → `expiring(threshold)` → `expired`; `error` after `ALERT_ERROR_AFTER_FAILURES`
+(default 3) consecutive failed checks.
+
+- An alert is sent on entering a worse state or a lower threshold (30 → 14 → 7 → 1), once.
+  Thresholds use crossing semantics: the lowest threshold `>= days_left` that was not yet alerted
+  for this certificate fires, even if no check ran on the exact day. Several thresholds crossed
+  at once produce one alert (the lowest).
+- `expired` is sent once on entering the state, no reminders (roadmap D20).
+- `recovery` is sent when the state returns to `ok`, or when the certificate fingerprint changes
+  and the new certificate is `ok` (renewal). State resets then.
+- Alert state is updated in the same transaction as the check; the email is sent after commit
+  and recorded in `alerts_sent`. A failed send is retried on the next cycle (bounded), never
+  duplicated after success.
+- Thresholds from `ALERT_THRESHOLDS_DAYS` (default `30,14,7,1`).
+
+## 10. Secrets and configuration
+
+- SMTP password from a Docker secret file (`SMTP_PASSWORD_FILE=/run/secrets/smtp_password`),
+  read by the worker only. It is not stored in the database, so `FERNET_KEY` is no longer needed.
+  The legacy `settings` table (Fernet-encrypted password) does not exist in the new schema.
+- Other SMTP settings (host, port, TLS mode, user, from, recipients) from environment variables.
+- Logs, API responses and request/result files never contain secrets. Values whose names look
+  secret (`password`, `token`, `key`, `secret`, `auth`) and credentials in URLs are masked.
+- Less safe options are opt-in and logged as WARNING at startup (`ALLOW_PRIVATE_TARGETS`, any
+  future `UNMASK_*`).
+
+## 11. Logging and metrics
+
+- **web** and **worker** log every line twice, in the same format:
+  - to a file in `/logs` (host bind mount, each component only its own directory:
+    `./logs/web` → `app.log`, `access.log`; `./logs/worker` → `worker.log`), rotated by the
+    application with `RotatingFileHandler` (`LOG_MAX_BYTES` default 10 MB, `LOG_BACKUP_COUNT`
+    default 5), file mode `0640`;
+  - to stdout, rotated by Docker `json-file` (10 MB × 3), so `docker compose logs` works.
+- Rotation inside the application is safe only with **one writing process per file**:
+  - worker is a single process;
+  - web runs Gunicorn with `workers=1` and `gthread` threads; file handlers are opened in the
+    worker process (app factory), the Gunicorn master logs to stdout only.
+  - Raising Gunicorn `workers` above 1 requires changing this design first (per-process files
+    or external rotation).
+- **edge** (HAProxy) logs to stdout only (Docker rotation); it logs denied requests and errors.
+- Host directories are created once with owner `10001`, the host user's group and mode `2750` (setgid: new files inherit the group, so the host user can read `0640` files without sudo)
+  (`install -d -o 10001 -g "$(id -g)" -m 2750 logs/web logs/worker`). If they are missing or not
+  writable, the component logs an ERROR to stdout and exits (fail fast, no silent stdout-only mode).
+- First log line: component, version, commit, build date.
+- Business events (one line each, `event=...`): check result, alert sent/skipped with reason,
+  endpoint created/updated/deleted, request rejected with reason, SMTP error, worker start/stop.
+- `/metrics` is built by web from the database (text exposition, no extra dependency). Proposed
+  series (final names in Phase 7):
+  - `ssl_monitor_build_info{component,version,commit}` = 1
+  - `ssl_cert_not_after_timestamp_seconds{endpoint_id,host,port}` (absent when unknown)
+  - `ssl_check_success{endpoint_id,host,port}` 0/1
+  - `ssl_check_last_timestamp_seconds{endpoint_id,host,port}`
+  - `ssl_cert_trusted{endpoint_id,host,port}` 0/1 (absent when unknown)
+  - `ssl_monitor_worker_heartbeat_timestamp_seconds`
+
+## 12. Design history
+
+Kept so that solved problems are not re-solved.
+
+| Problem | Cause / observation | Resolution |
+|---|---|---|
+| Gunicorn `WORKER TIMEOUT`, hanging refresh | One `sync` worker blocked in `sock.recv` on idle/persistent connections; SQL took 0–2 ms | `gthread`, 8 threads: 50 refreshes without hangs. Now also edge timeouts |
+| Scheduler restarted with Gunicorn worker | Scheduler lived inside the worker lifecycle | Separate scheduler process/container (now `worker`) |
+| No scheduler INFO logs | Flask logger did not reach stdout | Explicit logging config |
+| Interval 300 instead of 60 | Compose interpolation `${VAR:-60}` took a value from shell/`.env`; container not recreated | Check `docker compose config`; recreate after env changes |
+| Web did not start: `/logs/gunicorn-error.log` not writable | Missing log directory | Now: host directories prepared with owner 10001; startup fails fast with a clear error if not writable |
+| Scheduler crash loop `FERNET_KEY is not set` | Encryption without a key | Now: SMTP password as a secret file; Fernet removed |
+| Gaps in row numbers after delete | UI showed DB primary key | Presentation index, IDs unchanged |
+| `cryptography` deprecation warning | Naive datetime properties | `not_valid_after_utc` / `not_valid_before_utc` |
+| `404 /.well-known/appspecific/com.chrome.devtools.json` | Chrome DevTools probe | Not an error |

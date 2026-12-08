@@ -1,0 +1,237 @@
+# Roadmap
+
+Status markers: `[ ]` planned, `[~]` in progress, `[x]` done **and verified** (tests or a check
+on a real host). Each phase ends with: tests green, docs updated, CHANGELOG `[Unreleased]`
+updated, this file updated, merged with `--no-ff` from `feature/<name>`.
+
+Order rationale: the privilege split (Phase 2) comes before certificate details (Phase 5), because
+after the split only the worker writes to the database; adding `details_json` earlier would mean
+writing it in two places (manual check and scheduler) and rewriting both again.
+
+## Owner decisions (recorded 2026-12-06)
+
+| # | Decision | Reason |
+|---|---|---|
+| D1 | Privilege split: read-only `web` without internet, `worker` as the only DB writer with network and secrets, request files between them | SSRF, secret theft, silent-failure risks (architecture §2) |
+| D2 | UI on `127.0.0.1` only; later reverse proxy + authentication | No auth yet |
+| D3 | All code, docs, commits in English; conversation with the owner in Ukrainian | Owner preference |
+| D4 | Python 3.14.x for images and CI (minor held by Dependabot rules) | Baseline; also gives `get_verified_chain()` / `get_unverified_chain()` |
+| D5 | Full CI and release pipeline on GitHub (GHCR, multi-arch, SBOM, cosign) | Baseline |
+| D6 | SonarQube **not used** (baseline rule dropped) | Private repository; SonarQube Cloud is paid for private projects. Revisit if the repo becomes public |
+| D7 | Keep Flask, drop APScheduler, no `prometheus_client` | Fewer dependencies, no security gain from a rewrite (architecture §3, §11) |
+| D8 (revised 2026-12-07) | No migration of the legacy database: the new worker starts with an empty DB created by `001_initial`; endpoints are re-added by hand. Schema changes after that only through versioned migrations | Legacy data was stale test data (3 endpoints); the legacy volume was deleted 2026-12-07 |
+| D9 (was P1) | SMTP password from a Docker secret file, not in DB; remove Fernet/`FERNET_KEY` | Secret never stored in DB; removes the `FERNET_KEY` risk class |
+| D10 (was P3) | `edge` HAProxy container in front of web; web only on the internal network | Web without internet; edge timeouts; future TLS + auth point |
+| D11 (was P4) | Private target ranges (RFC 1918, ULA, CGNAT) denied by default; `ALLOW_PRIVATE_TARGETS=true` opt-in with startup WARNING | Secure default against SSRF |
+| D12 (was P5) | Allowed ports default `443,8443` (`ALLOWED_PORTS`) | Limits port scanning through the checker |
+| D13 (was P6) | Two separate Python images: `ssl-monitor-web`, `ssl-monitor-worker` | Each image has only its own dependencies |
+| D14 (was P7) | Bootstrap vendored into `static/` (no CDN); strict CSP `default-src 'self'`, no inline scripts | No third-party requests; CSP without exceptions |
+| D15 (was P2) | Logs to rotated files on a host bind mount (`./logs/web`, `./logs/worker`) **and** to stdout; rotation by the application (`RotatingFileHandler`, 10 MB × 5); edge logs to stdout only | Logs readable on the host without entering containers (architecture §11) |
+| D16 | Alert thresholds `30,14,7,1` (was `30,20,10,5,1` in legacy code), crossing semantics: an alert fires when `days_left` is at or below a threshold not yet alerted for this certificate, not only on the exact day | A missed check on the threshold day must not lose the alert |
+| D17 | Metrics are renamed freely in Phase 7, no compatibility aliases | Nothing consumes the legacy metrics yet |
+| D18 | Endpoints start on ports `443,8443` only (D12 default kept) | All current endpoints use 443 |
+| D19 | Unpushed commits containing `.env` and `logs/` rewritten before the first push; SMTP password rotated by the owner | Secret never reaches the remote |
+| D20 (was P8, 2026-12-07) | Expired alert: **one** email on entering `expired`, no weekly reminder | The certificate stays visible as expired in the UI and metrics; reminders are noise |
+| D21 (was P9, 2026-12-07) | Vulnerability reports through GitHub private vulnerability reporting. It is available for public repositories only, so while the repo is private, collaborators report to the owner directly on GitHub | Owner preference; no separate mailbox |
+| D22 (2026-12-07) | GitHub Free plan: no rulesets/branch protection and no Code scanning on the private repo. Exception recorded in CLAUDE.md; SARIF kept as a workflow artifact, Trivy table in the job summary; merge only with green CI (discipline) | Plan limits |
+
+## Open proposals
+
+None. New ones are added here before the phase that needs them.
+
+---
+
+## Phase 0 — Inventory and repository hygiene (security fixes only)
+
+Goal: know exactly what the code does today; make the repo safe to work in. The only behaviour
+changes are security fixes (port binding, secrets removed from web).
+
+- [x] Read the current code and write [legacy-notes.md](legacy-notes.md): actual schema, routes,
+      env variables, SMTP storage, metric names, alert rules, what of the old README is not true.
+      Verified: code read at `v0.1.0`; schema read from the real volume
+      (`alpine/sqlite`, `:ro`, `immutable=1`).
+- [x] Uncommitted `db.py`/`main.py` edits (a `details_json` attempt that removed `settings`,
+      `alerts` and the cascade, breaking the scheduler) set aside in `git stash`.
+      Verified: `git status` clean for `app/`.
+- [x] `.gitignore` / `.dockerignore`: `.env`, `secrets/`, `*.db*`, `logs/`, `.venv/`, ...
+      Verified: `git status --ignored` lists `.env`, `logs/` as ignored; a test build listed
+      the context without `.env`, `logs/`, `.git/`.
+- [x] Remove `.env` and `logs/` from the three unpushed commits (`git filter-repo`, D19).
+      Verified: `git log main -- .env logs` empty; gitleaks v8.30.1 over `main`: no leaks
+      (the pre-rewrite history: 1 leak).
+- [x] Rotate the SMTP password (Google App Password). Verified: owner revoked the old one and
+      created a new one (2026-12-07). `FERNET_KEY` stays until Phase 2 removes it.
+- [x] Remove the local images `ssl-expiry-monitor_ssl-monitor*` (built with `COPY . .`, they
+      contain `.env`). Verified: `docker images` lists none (removed by the owner 2026-12-07).
+- [ ] Delete the local branch `backup/pre-rewrite` and the stash once no longer needed (both
+      still contain the old `.env`; never push them, never `git push --all`).
+- [~] Publish the web port on `127.0.0.1` only (D2) and stop passing SMTP settings and secrets
+      to web. Verified with `docker compose config`; check on the real host pending.
+- [x] ~~Back up the current DB and `FERNET_KEY`~~ dropped by D8 (revised): the legacy volume
+      `ssl-expiry-monitor_ssl_monitor_data` was deleted 2026-12-07 with the owner's approval.
+      Verified: `docker volume ls` does not list it.
+- [x] `SECURITY.md` (model, known limitations: no auth, localhost only; reporting per D21).
+      Verified: reviewed against architecture §2 and legacy-notes.
+- [x] `CHANGELOG.md`, this roadmap, `CLAUDE.md`, new README (current state and target).
+      Root duplicates of `architecture.md`/`roadmap.md` and `README-OLD.md` removed; facts
+      moved to `legacy-notes.md`.
+- [x] Tag the legacy baseline `v0.1.0` (rewritten `main`, before this branch) for rollback.
+      Verified: `git tag -n` (local tag, pushed together with `main`).
+
+Done when: `legacy-notes.md` matches the code; gitleaks clean; localhost binding checked on
+the real host.
+
+## Phase 1 — Tooling and CI skeleton
+
+- [ ] `pyproject.toml` with ruff (incl. `S` bandit rules) and pytest config.
+- [ ] `requirements/{web,worker,dev}.in` (direct deps only, each with a reason in a comment) →
+      `pip-compile --generate-hashes` → `.txt`; install with `--require-hashes`.
+- [ ] Upgrade code to Python 3.14; Flask ≥ 3.1 (needed for `TRUSTED_HOSTS`); drop the unused
+      APScheduler and the duplicate `prometheus_client` line; fix ruff findings (suppressions
+      only with `# noqa: S...` + why).
+- [ ] First unit tests: X.509 parsing on generated test certificates (RSA, EC, expired,
+      self-signed) created with `cryptography` in fixtures — no internet in tests.
+- [ ] `.github/workflows/ci.yml`: `permissions: contents: read`; ruff → pytest with coverage
+      (job summary) → `trivy config` → Trivy image scan from `docker save` tarball;
+      `concurrency` cancel; triggers: push on `main`, `pull_request`, weekly `schedule`.
+      All actions pinned by commit SHA with version comment; Trivy image pinned by digest.
+- [ ] `.github/dependabot.yml`: weekly pip, docker, docker-compose, github-actions; minor+patch
+      grouped; majors separate; Python held at 3.14.
+- [ ] gitleaks job in CI.
+- [ ] Check GitHub plan features for a private repo: rulesets/branch protection and Code
+      scanning (SARIF) may need a paid plan. If unavailable: SARIF kept as a workflow artifact,
+      Trivy table in the job summary, and the exception written in CLAUDE.md.
+- [ ] `docs/development.md`.
+
+Done when: CI green on `main`; Dependabot opens PRs; failing lint/test/scan blocks merge
+(by ruleset, or by documented discipline if rulesets are unavailable).
+
+## Phase 2 — Privilege split: worker as the only writer
+
+- [ ] Package layout `src/ssl_monitor/{common,web,worker}`.
+- [ ] Migration runner + `schema_migrations`; backup (SQLite backup API) before applying
+      pending migrations to a non-empty DB.
+- [ ] `001_initial` (D8): target schema from architecture §8 — `endpoints`, `checks` with
+      `ON DELETE CASCADE`, `alert_state`, `alerts_sent`, `worker_status`; journal mode `DELETE`.
+      No legacy tables (`settings`, `alerts`) and no legacy import; a DB that contains legacy
+      tables is refused with a clear error.
+- [ ] Migration tests: empty DB → latest; re-run is a no-op; a second test migration applies
+      on top of data without loss.
+- [ ] Port the legacy alert logic into the worker with D16 thresholds and D20 expired rule;
+      the full state machine follows in Phase 6. Manual checks also evaluate alerts.
+- [ ] Worker loop (no APScheduler): request processing every second, scheduled checks every
+      `CHECK_INTERVAL_SECONDS`, SIGTERM → finish current check and exit, heartbeat file + DB row.
+- [ ] Request-file protocol (architecture §5) with strict validation, TTL, queue limits, atomic
+      writes; unit tests for every rejection case.
+- [ ] Web: DB opened `file:/data/app.db?mode=ro`; add/delete/enable/run/ad hoc check/test email
+      become requests; `202` + polling; UI shows pending state.
+- [ ] Integration test: web reads while worker writes; read-only mount works with `DELETE`
+      journal mode (`SQLITE_BUSY` handled).
+- [ ] SMTP password from secret file (D9), SMTP settings from env, nothing in the DB; remove
+      Fernet and `FERNET_KEY`.
+- [ ] Rename `SCHED_INTERVAL_SECONDS` → `CHECK_INTERVAL_SECONDS` (no compatibility: no
+      deployments to keep); drop the unused `ENABLE_SCHEDULER`.
+- [ ] Hard delete via cascade; test that no dependent rows remain.
+- [ ] `docs/configuration.md`, `.env.example`.
+
+Done when: all legacy features work through the new path; web has no code path that writes the
+DB; endpoints added on the real host survive `docker compose up -d --force-recreate`.
+
+## Phase 3 — Containers and network isolation
+
+- [ ] `docker/web.Dockerfile`, `docker/worker.Dockerfile`: `python:3.14-slim` by tag + digest,
+      non-root UID 10001, `pip uninstall pip` after install, health checks, OCI labels,
+      `APP_VERSION`/`GIT_COMMIT`/`BUILD_DATE` build args last.
+- [ ] `docker/edge/`: HAProxy (official Alpine, digest pinned), `apk upgrade --no-cache`,
+      `haproxy -c` at build; timeouts, security headers, body size limit (D10).
+- [ ] Compose per architecture §4: networks `frontend`, `app` (internal), `egress`; volumes
+      `data`, `ipc`; secret `smtp_password`; `read_only`, `tmpfs`, `cap_drop`,
+      `no-new-privileges`, health checks, `depends_on: service_healthy`, log rotation, fixed
+      project name; `docker-compose.dev.yml` with `build:`; `tools` profile with sqlite CLI.
+- [ ] Logging per D15 / architecture §11: file + stdout handlers, rotation settings from env,
+      file handlers opened only in the single Gunicorn worker process; Gunicorn `workers=1`,
+      `gthread`, 8 threads.
+- [ ] Verify on a real host: files appear in `./logs/web` and `./logs/worker` owned by 10001,
+      rotation works (lower `LOG_MAX_BYTES` for the test), web cannot write to the worker's
+      log directory, `docker compose logs` still shows the same lines.
+- [ ] Checks on a real host: web container cannot reach the internet
+      (`docker compose exec web python -c "import socket; socket.create_connection(('1.1.1.1',443),3)"` fails);
+      DB is read-only in web; worker has no published port; repeat the 50-refresh test.
+
+Done when: `trivy config` clean (or exceptions with reason + expiry); isolation checks pass.
+
+## Phase 4 — Web and input security
+
+- [ ] `TRUSTED_HOSTS` (default `127.0.0.1,localhost,[::1]`, configurable) on every route.
+- [ ] `X-Requested-By` header required on POST/DELETE; `403` otherwise.
+- [ ] Target policy in the worker (architecture §6), D11 and D12; same checks repeated in web for fast
+      feedback (worker stays authoritative); tests for denied ranges, mapped IPv6, DNS returning
+      a private address, bad hostnames, ports.
+- [ ] A stored endpoint that violates the policy at check time is recorded as a failed check
+      (`error="target denied: <reason>"`) and counts toward the error alert; never skipped
+      silently.
+- [ ] Vendored Bootstrap, CSP and other headers (D14); no inline scripts.
+- [ ] Parameterised SQL only (constant statements); size caps on responses and history pages.
+- [ ] Secret masking helper + tests; no secrets in logs, results or API.
+- [ ] `SECURITY.md` updated.
+
+## Phase 5 — Certificate details (former P0)
+
+- [ ] Leaf details per architecture §7; finalise field names (`signature_hash` vs full
+      algorithm name — both stored).
+- [ ] Trust/hostname status with a second, verifying handshake; presented vs verified chain.
+- [ ] `details_json` written by the worker for scheduled, manual and ad hoc checks.
+- [ ] API: `GET /api/endpoints/<id>`, `GET /api/endpoints/<id>/checks?limit=` (history),
+      `GET /api/checks/<id>` (details).
+- [ ] UI: details panel (fingerprint, key, signature, validity, issuer, serial, SAN, both
+      chains, trust status) and history list.
+- [ ] Tests: generated RSA/EC/expired/self-signed/missing-intermediate certificates served by a
+      local TLS server in tests; manual check against real hosts.
+
+## Phase 6 — Alerts and reliability
+
+- [ ] State machine per architecture §9 with unit tests for every transition (incl. renewal
+      by fingerprint change, error after N failures, restart in the middle).
+- [ ] Verify on a real host: 30-day alert (regression), expired alert once, recovery after
+      renewal, no duplicates after `docker compose up -d --force-recreate`.
+- [ ] SMTP timeout/refusal: logged, recorded in `alerts_sent`, retried, never duplicated.
+- [ ] DNS/TLS failures, `SQLITE_BUSY`, container restarts during a check.
+- [ ] "Send test email" action.
+
+## Phase 7 — Observability
+
+- [ ] Final metric names and labels (D17: legacy names from legacy-notes §6 removed, listed
+      as a breaking change in CHANGELOG); `docs/metrics.md` with example Prometheus alert rules
+      (e.g. `ssl_cert_not_after_timestamp_seconds - time() < 14 * 86400`, stale worker heartbeat).
+- [ ] Business events (architecture §11); version in UI, metrics and first log line.
+- [ ] Worker heartbeat visible in UI (warning when stale).
+
+## Phase 8 — Release pipeline → v1.0.0 (MVP)
+
+- [ ] `release.yml` on tag `vX.Y.Z`: verify (SemVer, on `main`, CHANGELOG section, Compose uses
+      the version) → reuse `ci.yml` via `workflow_call` → build per platform (amd64, arm64),
+      Trivy before push → push to GHCR with `--sbom=true` → `cosign sign --yes image@digest`
+      (keyless, `id-token: write`) → GitHub Release with notes, digests, `cosign verify` example,
+      assets `docker-compose.yml` + `.env.example`.
+- [ ] Tags: exact version; final releases also `X.Y` and `latest`; `-rc.N` only exact.
+- [ ] Protected release tags (if the plan allows; otherwise documented).
+- [ ] `docs/releasing.md`.
+- [ ] MVP criteria (below) all verified → `v1.0.0`.
+
+## Phase 9 — After MVP
+
+- [ ] Network exposure: TLS + authentication on `edge` (HAProxy userlist with hashed passwords,
+      or oauth2-proxy / SSO), `TRUSTED_HOSTS` for the real name; update SECURITY.md.
+- [ ] Automated SQLite backup (backup API) with retention, documented restore.
+- [ ] Optional: per-endpoint thresholds, STARTTLS, Slack/webhook notifications.
+
+## MVP criteria
+
+1. 10–15 endpoints checked reliably on the configured interval.
+2. UI responsive during typical refreshes and manual checks.
+3. Add, enable/disable, run, hard delete, history and certificate details work.
+4. Threshold, expired and recovery alerts tested; no duplicates.
+5. `/metrics` documented and stable; logs carry key events and rotate.
+6. Data survives `--force-recreate`; backup/restore procedure tested.
+7. Privilege split and isolation checks pass; UI on localhost only until auth exists.
+8. Release pipeline produces signed multi-arch images.

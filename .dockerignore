@@ -1,0 +1,23 @@
+# Build context: only what the images need. Never send secrets, data or logs.
+.git/
+.github/
+.env
+.env.*
+secrets/
+*.db
+*.db-shm
+*.db-wal
+logs/
+backups/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+docs/
+tests/
+*.md
+.vscode/
+.idea/
