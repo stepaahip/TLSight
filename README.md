@@ -31,7 +31,9 @@ curl -f http://127.0.0.1:8000/health
 - Scheduled and on-demand checks; ad hoc check of a host without saving it.
 - Certificate details: expiry, days left, subject, issuer, serial, SAN, SHA-256 fingerprint,
   key type and size, signature algorithm, presented chain, trust and hostname status.
-- Check history per endpoint.
+- A page per endpoint with certificate details, issuing CA, presented and verified chain and
+  history; download each certificate or the whole chain (PEM, DER, PEM bundle, PKCS#7, ZIP).
+- Search and sorting in the endpoint list; duplicates are refused.
 - Email alerts on thresholds (default 30/14/7/1 days), on expiry and on recovery, without
   duplicates.
 - Prometheus metrics at `/metrics`.

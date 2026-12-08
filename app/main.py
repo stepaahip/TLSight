@@ -259,13 +259,14 @@ def create_app() -> Flask:
     def api_create_endpoint():
         data = request.get_json(silent=True) or {}
 
-        host = (data.get("host") or "").strip()
+        # Hostnames are case-insensitive; a trailing dot is the same name.
+        host = str(data.get("host") or "").strip().lower().rstrip(".")
         if not host:
             return jsonify({"error": "host is required"}), 400
 
         try:
             port = int(data.get("port", 443))
-        except ValueError:
+        except TypeError, ValueError:
             return jsonify({"error": "port must be an integer"}), 400
 
         connect_ip = data.get("connect_ip")
@@ -273,7 +274,25 @@ def create_app() -> Flask:
             connect_ip = str(connect_ip).strip() or None
 
         with get_conn() as conn:
-            conn.execute(
+            # Same host + port + connect IP is a duplicate; another connect IP is a different
+            # backend server and allowed. Enforced by a UNIQUE constraint from Phase 2.
+            existing = conn.execute(
+                """
+                SELECT id FROM endpoints
+                WHERE lower(rtrim(host, '.')) = ? AND port = ? AND connect_ip IS ?
+                """,
+                (host, port, connect_ip),
+            ).fetchone()
+            if existing:
+                target = f"{host}:{port}" + (f" via {connect_ip}" if connect_ip else "")
+                app.logger.info(
+                    f"endpoint: duplicate rejected {target} existing_id={existing['id']}"
+                )
+                return jsonify(
+                    {"error": f"{target} is already monitored", "existing_id": existing["id"]}
+                ), 409
+
+            cur = conn.execute(
                 """
                 INSERT INTO endpoints (host, port, connect_ip, enabled, created_at)
                 VALUES (?, ?, ?, 1, ?)
@@ -282,7 +301,7 @@ def create_app() -> Flask:
             )
 
         app.logger.info(f"endpoint: created host={host} port={port} connect_ip={connect_ip or ''}")
-        return jsonify({"status": "created"})
+        return jsonify({"status": "created", "id": cur.lastrowid}), 201
 
     @app.delete("/api/endpoints/<int:endpoint_id>")
     def api_delete_endpoint(endpoint_id: int):

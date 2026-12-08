@@ -34,7 +34,9 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D20 (was P8, 2026-12-07) | Expired alert: **one** email on entering `expired`, no weekly reminder | The certificate stays visible as expired in the UI and metrics; reminders are noise |
 | D21 (was P9, 2026-12-07) | Vulnerability reports through GitHub private vulnerability reporting. It is available for public repositories only, so while the repo is private, collaborators report to the owner directly on GitHub | Owner preference; no separate mailbox |
 | D22 (2026-12-07) | GitHub Free plan: no rulesets/branch protection and no Code scanning on the private repo. Exception recorded in CLAUDE.md; SARIF kept as a workflow artifact, Trivy table in the job summary; merge only with green CI (discipline) | Plan limits |
-| D23 (2026-12-08) | The owner will monitor hosts in `10.29.0.0/16` and `10.30.0.0/16`. Opt-in by CIDR list `ALLOWED_PRIVATE_NETWORKS` (not an all-or-nothing switch); project Compose networks pinned to subnets outside the allowed list | Internal certificates without opening every private range; Docker's default pools (`172.17.0.0/12`) overlap these ranges |
+| D23 (2026-12-08) | The owner will monitor hosts in `10.29.0.0/16` and `10.30.0.0/16` (both full `/16`, confirmed). Opt-in by CIDR list `ALLOWED_PRIVATE_NETWORKS` (not an all-or-nothing switch); project Compose networks pinned to subnets outside the allowed list | Internal certificates without opening every private range; Docker's default pools (`172.17.0.0/12`) overlap these ranges |
+| D25 (2026-12-08) | Every endpoint has its own page (host in the table is a link): leaf details, issuing CA, presented and verified chain, trust status, history. Each certificate and the whole chain downloadable as PEM, DER (`.cer`), PEM bundle (`fullchain.pem`), PKCS#7 (`.p7b`) and a ZIP with all of them | Owner request; replaces the details panel planned for Phase 5 |
+| D26 (2026-12-08) | Table: no duplicates (same host + port + connect IP; host case-insensitive, trailing dot ignored; another connect IP is allowed), search, sorting by host, port, connect IP, days left | Owner feedback; UNIQUE constraint in the new schema |
 | D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
 ## Open proposals
@@ -123,8 +125,9 @@ Done when: CI green on `main`; Dependabot opens PRs; failing lint/test/scan bloc
 - [ ] Package layout `src/ssl_monitor/{common,web,worker}`.
 - [ ] Migration runner + `schema_migrations`; backup (SQLite backup API) before applying
       pending migrations to a non-empty DB.
-- [ ] `001_initial` (D8): target schema from architecture §8 — `endpoints`, `checks` with
-      `ON DELETE CASCADE`, `alert_state`, `alerts_sent`, `worker_status`; journal mode `DELETE`.
+- [ ] `001_initial` (D8): target schema from architecture §8 — `endpoints` with
+      `UNIQUE(host, port, connect_ip)` (D26; `connect_ip` NULL handled with an expression
+      index), `checks` with `ON DELETE CASCADE`, `alert_state`, `alerts_sent`, `worker_status`; journal mode `DELETE`.
       No legacy tables (`settings`, `alerts`) and no legacy import; a DB that contains legacy
       tables is refused with a clear error.
 - [ ] Migration tests: empty DB → latest; re-run is a no-op; a second test migration applies
@@ -135,7 +138,10 @@ Done when: CI green on `main`; Dependabot opens PRs; failing lint/test/scan bloc
       `CHECK_INTERVAL_SECONDS`, SIGTERM → finish current check and exit, heartbeat file + DB row.
 - [ ] Request-file protocol (architecture §5) with strict validation, TTL, queue limits, atomic
       writes; unit tests for every rejection case.
-- [ ] UI keeps D24 (friendly errors, version, UTC timestamp format, back-to-top).
+- [ ] UI keeps D24 and D26 (friendly errors, version, UTC timestamp format, back-to-top,
+      duplicate message with the existing row highlighted, search, sorting).
+- [ ] `add_endpoint` request: duplicate → result `exists` with the existing id (worker side,
+      the constraint is authoritative).
 - [ ] Web: DB opened `file:/data/app.db?mode=ro`; add/delete/enable/run/ad hoc check/test email
       become requests; `202` + polling; UI shows pending state.
 - [ ] Integration test: web reads while worker writes; read-only mount works with `DELETE`
@@ -196,10 +202,19 @@ Done when: `trivy config` clean (or exceptions with reason + expiry); isolation 
       algorithm name — both stored).
 - [ ] Trust/hostname status with a second, verifying handshake; presented vs verified chain.
 - [ ] `details_json` written by the worker for scheduled, manual and ad hoc checks.
+- [ ] Raw certificates stored by the worker (D25): table `certificates` (DER, keyed and
+      deduplicated by SHA-256 fingerprint) and `check_certificates` (check, certificate,
+      chain kind `presented`/`verified`, position). PKCS#7 needs ASN.1 encoding: the worker
+      builds it with `cryptography` and stores it per distinct chain, so web stays without
+      `cryptography` (D13); PEM, DER, bundle and ZIP are built by web with the stdlib.
 - [ ] API: `GET /api/endpoints/<id>`, `GET /api/endpoints/<id>/checks?limit=` (history),
-      `GET /api/checks/<id>` (details).
-- [ ] UI: details panel (fingerprint, key, signature, validity, issuer, serial, SAN, both
-      chains, trust status) and history list.
+      `GET /api/checks/<id>` (details); downloads
+      `GET /endpoints/<id>/certs/<fingerprint>.{pem,cer}`,
+      `GET /endpoints/<id>/chain/{presented,verified}.{pem,p7b,zip}` with
+      `Content-Disposition: attachment` and safe file names (host + fingerprint prefix).
+- [ ] UI: endpoint page `/endpoints/<id>` (D25), linked from the host in the table: summary,
+      leaf (fingerprint, key, signature, validity, serial, SAN), issuing CA, both chains with
+      per-certificate download buttons and "download all", trust status, history list.
 - [ ] Tests: generated RSA/EC/expired/self-signed/missing-intermediate certificates served by a
       local TLS server in tests; manual check against real hosts.
 

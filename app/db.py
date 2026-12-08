@@ -1,5 +1,7 @@
 import os
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
 DB_PATH = os.getenv("DB_PATH", "/data/app.db")
@@ -9,16 +11,25 @@ def utc_now_iso() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def get_conn() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
+@contextmanager
+def get_conn() -> Iterator[sqlite3.Connection]:
+    """Connection for one unit of work: commit on success, roll back on error, always close.
 
-    # Needed for concurrent reads and writes
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA synchronous=NORMAL;")
-    conn.execute("PRAGMA foreign_keys=ON;")
-    conn.execute("PRAGMA busy_timeout=3000;")  # wait up to 3 s while the DB is busy
-    return conn
+    (sqlite3's own context manager only commits; it never closes the connection.)
+    """
+    conn = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=False)
+    try:
+        conn.row_factory = sqlite3.Row
+
+        # Needed for concurrent reads and writes
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA synchronous=NORMAL;")
+        conn.execute("PRAGMA foreign_keys=ON;")
+        conn.execute("PRAGMA busy_timeout=3000;")  # wait up to 3 s while the DB is busy
+        with conn:  # transaction: commit or roll back
+            yield conn
+    finally:
+        conn.close()
 
 
 def init_db() -> None:

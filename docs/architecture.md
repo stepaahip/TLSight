@@ -180,8 +180,11 @@ migrations the worker writes a backup with the SQLite backup API to `/data/backu
 
 | Table | Purpose |
 |---|---|
-| `endpoints` | `id` (stable PK, never renumbered), `host`, `port`, `connect_ip`, `enabled`, timestamps |
+| `endpoints` | `id` (stable PK, never renumbered), `host` (lower-case, no trailing dot), `port`, `connect_ip`, `enabled`, timestamps; unique `(host, port, connect_ip)` |
 | `checks` | one row per check: result, error, expiry, identity fields, `trust_status`, `details_json`; FK → endpoints `ON DELETE CASCADE` |
+| `certificates` | raw DER per distinct certificate, keyed by SHA-256 fingerprint (downloads, roadmap D25) |
+| `check_certificates` | which certificates a check saw: chain kind (`presented`/`verified`), position; FK cascade from `checks` |
+| `chain_bundles` | PKCS#7 per distinct chain, built by the worker (web has no `cryptography`) |
 | `alert_state` | per endpoint: current state, last threshold alerted, certificate fingerprint, consecutive failures; FK cascade |
 | `alerts_sent` | log of sent/failed alerts; FK cascade |
 | `worker_status` | heartbeat, version, last cycle time (shown in UI and metrics) |
