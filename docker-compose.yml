@@ -9,7 +9,7 @@ services:
     container_name: ssl-monitor-web
     ports:
       # Localhost only: no authentication yet (roadmap D2).
-      - "127.0.0.1:${APP_PORT:-8000}:8000"
+      - "127.0.0.1:${APP_PORT:-8080}:8000"
     environment:
       - TZ=Europe/Kyiv
       - DB_PATH=/data/app.db

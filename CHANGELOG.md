@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Default host port is `8080` (`APP_PORT`, was `8000`); the container port stays `8000`.
 - Failed checks store and show a short reason ("DNS lookup failed: host not found",
   "Connection refused", "Connection timed out", "TLS handshake failed: ...") instead of the raw
   exception; the run endpoint answers `502` with host and port. The raw exception is logged.
