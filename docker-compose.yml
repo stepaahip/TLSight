@@ -3,6 +3,9 @@ services:
     build: 
       context: .
       network: host
+      args:
+        # Shown next to the version in the UI: GIT_COMMIT=$(git rev-parse --short HEAD)
+        GIT_COMMIT: ${GIT_COMMIT:-}
     container_name: ssl-monitor-web
     ports:
       # Localhost only: no authentication yet (roadmap D2).
@@ -26,6 +29,8 @@ services:
     build:
       context: .
       network: host
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-}
     container_name: ssl-monitor-scheduler
     environment:
       - TZ=Europe/Kyiv

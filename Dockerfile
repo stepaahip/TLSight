@@ -22,6 +22,10 @@ RUN pip install --require-hashes -r /tmp/requirements/web.txt -r /tmp/requiremen
 
 COPY app ./app
 
+# Build metadata last (changes on every commit; keeps the layers above cached).
+ARG GIT_COMMIT=""
+ENV GIT_COMMIT=${GIT_COMMIT}
+
 EXPOSE 8000
 
 # Compose overrides the command for both services.

@@ -53,6 +53,34 @@ def _get_cert_info_from_der(der_bytes: bytes):
     return not_after_str, expiry_dt, subject, issuer, serial_number, san
 
 
+def describe_check_error(exc: BaseException) -> str:
+    """Short, user-facing description of a failed check (stored in checks.error, shown in UI).
+
+    No stack traces or internal paths; the raw exception goes to the log only.
+    """
+    match exc:
+        case socket.gaierror() if exc.errno in (
+            socket.EAI_NONAME,
+            getattr(socket, "EAI_NODATA", None),
+        ):
+            return "DNS lookup failed: host not found"
+        case socket.gaierror():
+            return f"DNS lookup failed: {exc.strerror or 'temporary failure'}"
+        case ConnectionRefusedError():
+            return "Connection refused (nothing listens on this port)"
+        case TimeoutError():
+            return "Connection timed out"
+        case ssl.SSLError():
+            reason = getattr(exc, "reason", None) or type(exc).__name__
+            return f"TLS handshake failed: {reason}"
+        case ConnectionResetError():
+            return "Connection reset by the server"
+        case OSError() if exc.errno is not None:
+            return f"Network error: {exc.strerror or exc}"
+        case _:
+            return f"Check failed: {type(exc).__name__}"
+
+
 def check_ssl_cert(
     host: str, port: int = 443, connect_ip: str | None = None, timeout: int = 10
 ) -> CertCheckResult:

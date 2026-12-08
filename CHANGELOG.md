@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Failed checks store and show a short reason ("DNS lookup failed: host not found",
+  "Connection refused", "Connection timed out", "TLS handshake failed: ...") instead of the raw
+  exception; the run endpoint answers `502` with host and port. The raw exception is logged.
+- UI: app version above the endpoint count, "Endpoints: N", `Last checked (UTC)` shown as
+  `YYYY-MM-DD HH:MM:SS`, error badge and reason in the table, "Back to top" button.
+- `/health` includes the version.
 - Python 3.14, Flask 3.1, cryptography 51, Gunicorn 27 (hash-locked in `requirements/*.txt`).
 - Legacy image: base pinned by digest, OS security updates, hash-checked install, pip removed,
   only `app/` copied into the image.

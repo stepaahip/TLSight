@@ -22,7 +22,7 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D8 (revised 2026-12-07) | No migration of the legacy database: the new worker starts with an empty DB created by `001_initial`; endpoints are re-added by hand. Schema changes after that only through versioned migrations | Legacy data was stale test data (3 endpoints); the legacy volume was deleted 2026-12-07 |
 | D9 (was P1) | SMTP password from a Docker secret file, not in DB; remove Fernet/`FERNET_KEY` | Secret never stored in DB; removes the `FERNET_KEY` risk class |
 | D10 (was P3) | `edge` HAProxy container in front of web; web only on the internal network | Web without internet; edge timeouts; future TLS + auth point |
-| D11 (was P4) | Private target ranges (RFC 1918, ULA, CGNAT) denied by default; `ALLOW_PRIVATE_TARGETS=true` opt-in with startup WARNING | Secure default against SSRF |
+| D11 (was P4, refined by D23) | Private target ranges (RFC 1918, ULA, CGNAT) denied by default; opt-in per network with startup WARNING | Secure default against SSRF |
 | D12 (was P5) | Allowed ports default `443,8443` (`ALLOWED_PORTS`) | Limits port scanning through the checker |
 | D13 (was P6) | Two separate Python images: `ssl-monitor-web`, `ssl-monitor-worker` | Each image has only its own dependencies |
 | D14 (was P7) | Bootstrap vendored into `static/` (no CDN); strict CSP `default-src 'self'`, no inline scripts | No third-party requests; CSP without exceptions |
@@ -34,6 +34,8 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D20 (was P8, 2026-12-07) | Expired alert: **one** email on entering `expired`, no weekly reminder | The certificate stays visible as expired in the UI and metrics; reminders are noise |
 | D21 (was P9, 2026-12-07) | Vulnerability reports through GitHub private vulnerability reporting. It is available for public repositories only, so while the repo is private, collaborators report to the owner directly on GitHub | Owner preference; no separate mailbox |
 | D22 (2026-12-07) | GitHub Free plan: no rulesets/branch protection and no Code scanning on the private repo. Exception recorded in CLAUDE.md; SARIF kept as a workflow artifact, Trivy table in the job summary; merge only with green CI (discipline) | Plan limits |
+| D23 (2026-12-08) | The owner will monitor hosts in `10.29.0.0/16` and `10.30.0.0/16`. Opt-in by CIDR list `ALLOWED_PRIVATE_NETWORKS` (not an all-or-nothing switch); project Compose networks pinned to subnets outside the allowed list | Internal certificates without opening every private range; Docker's default pools (`172.17.0.0/12`) overlap these ranges |
+| D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
 ## Open proposals
 
@@ -65,8 +67,9 @@ changes are security fixes (port binding, secrets removed from web).
       contain `.env`). Verified: `docker images` lists none (removed by the owner 2026-12-07).
 - [ ] Delete the local branch `backup/pre-rewrite` and the stash once no longer needed (both
       still contain the old `.env`; never push them, never `git push --all`).
-- [~] Publish the web port on `127.0.0.1` only (D2) and stop passing SMTP settings and secrets
-      to web. Verified with `docker compose config`; check on the real host pending.
+- [x] Publish the web port on `127.0.0.1` only (D2) and stop passing SMTP settings and secrets
+      to web. Verified on the real host (2026-12-08): `ss -ltn` shows `127.0.0.1:8000` only;
+      UI, add, run and scheduled checks work.
 - [x] ~~Back up the current DB and `FERNET_KEY`~~ dropped by D8 (revised): the legacy volume
       `ssl-expiry-monitor_ssl_monitor_data` was deleted 2026-12-07 with the owner's approval.
       Verified: `docker volume ls` does not list it.
@@ -79,7 +82,7 @@ changes are security fixes (port binding, secrets removed from web).
       Verified: `git tag -n` (local tag, pushed together with `main`).
 
 Done when: `legacy-notes.md` matches the code; gitleaks clean; localhost binding checked on
-the real host.
+the real host. **All verified except the local cleanup item.**
 
 ## Phase 1 — Tooling and CI skeleton
 
@@ -132,6 +135,7 @@ Done when: CI green on `main`; Dependabot opens PRs; failing lint/test/scan bloc
       `CHECK_INTERVAL_SECONDS`, SIGTERM → finish current check and exit, heartbeat file + DB row.
 - [ ] Request-file protocol (architecture §5) with strict validation, TTL, queue limits, atomic
       writes; unit tests for every rejection case.
+- [ ] UI keeps D24 (friendly errors, version, UTC timestamp format, back-to-top).
 - [ ] Web: DB opened `file:/data/app.db?mode=ro`; add/delete/enable/run/ad hoc check/test email
       become requests; `202` + polling; UI shows pending state.
 - [ ] Integration test: web reads while worker writes; read-only mount works with `DELETE`
@@ -173,7 +177,9 @@ Done when: `trivy config` clean (or exceptions with reason + expiry); isolation 
 
 - [ ] `TRUSTED_HOSTS` (default `127.0.0.1,localhost,[::1]`, configurable) on every route.
 - [ ] `X-Requested-By` header required on POST/DELETE; `403` otherwise.
-- [ ] Target policy in the worker (architecture §6), D11 and D12; same checks repeated in web for fast
+- [ ] Compose networks with fixed subnets outside `ALLOWED_PRIVATE_NETWORKS` (D23, Phase 3
+      Compose); the worker refuses to start if they overlap.
+- [ ] Target policy in the worker (architecture §6), D11, D12 and D23; same checks repeated in web for fast
       feedback (worker stays authoritative); tests for denied ranges, mapped IPv6, DNS returning
       a private address, bad hostnames, ports.
 - [ ] A stored endpoint that violates the policy at check time is recorded as a failed check
