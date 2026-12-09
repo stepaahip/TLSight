@@ -39,6 +39,9 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D26 (2026-12-08) | Table: no duplicates (same host + port + connect IP; host case-insensitive, trailing dot ignored; another connect IP is allowed), search, sorting by host, port, connect IP, days left | Owner feedback; UNIQUE constraint in the new schema |
 | D27 (2026-12-08) | `CHECK_INTERVAL_SECONDS` default `43200` (every 12 hours) | Expiry changes on a scale of days; manual Run covers urgent checks |
 | D28 (2026-12-08) | Phase 2 steps 2a–2g merge into the integration branch `feature/phase2-split`; it merges to `main` once, after 2g and the owner's check on the real host | Steps 2a–2f change nothing visible; one real-host check at the switch |
+| D30 (2026-12-08) | Backups before migrations in `<db dir>/backups/` (`/data/backups/`), last 5 kept | Owner decision |
+| D31 (2026-12-08) | Each check stores the IP address actually connected to (`checks.connected_ip`) | IPs change with DNS; history shows which server answered |
+| D32 (2026-12-08) | Days left are computed on read from `not_after_utc`, never stored | A stored value goes stale |
 | D29 (2026-12-08) | Basic target policy moves from Phase 4 into Phase 2 step 2c: ports `ALLOWED_PORTS` (443, 8443), loopback/link-local/multicast/reserved always denied, private ranges denied except `ALLOWED_PRIVATE_NETWORKS` (D23). DNS is resolved fresh on **every** check; the worker connects to the address it has just validated (no second lookup), so DNS changes are followed | Without it the worker would be an open SSRF proxy once it is the only component with network |
 | D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
@@ -136,15 +139,19 @@ protocol · 2f new web · 2g Compose switch, remove `app/`, real-host check.
       `logs` (rotated file `0640` + stdout, same format, UTC, fail fast on a missing/read-only
       directory, secret masking filter), `masking`, `version` (build info, first log line);
       `docs/configuration.md`. Verified: 78 tests, coverage of `common` 94–100 %.
-- [ ] Migration runner + `schema_migrations`; backup (SQLite backup API) before applying
-      pending migrations to a non-empty DB.
-- [ ] `001_initial` (D8): target schema from architecture §8 — `endpoints` with
-      `UNIQUE(host, port, connect_ip)` (D26; `connect_ip` NULL handled with an expression
-      index), `checks` with `ON DELETE CASCADE`, `alert_state`, `alerts_sent`, `worker_status`; journal mode `DELETE`.
-      No legacy tables (`settings`, `alerts`) and no legacy import; a DB that contains legacy
-      tables is refused with a clear error.
-- [ ] Migration tests: empty DB → latest; re-run is a no-op; a second test migration applies
-      on top of data without loss.
+- [x] 2b: migration runner (`worker/migrate.py`) + `schema_migrations` (version, name,
+      SHA-256, time); numbering without gaps; a changed applied migration, a DB newer than the
+      code, a legacy or unknown DB are refused; each migration in one transaction with
+      `foreign_key_check`; backup with the SQLite backup API to `<db dir>/backups/` before
+      pending migrations on a non-empty DB, last 5 kept (D30).
+- [x] `001_initial` (D8): `endpoints` (stable `AUTOINCREMENT` ids, lower-case host, port and
+      empty-value checks, unique `(host, port, ifnull(connect_ip, ''))`, D26), `checks`
+      (`ON DELETE CASCADE`, `connected_ip` D31, no stored days left D32, `ok`/`error`
+      consistency), `alert_state`, `alerts_sent`, `worker_status`; journal mode `DELETE`.
+- [x] Migration tests: empty DB → latest; re-run is a no-op; a second migration applies on
+      top of data without loss and makes a backup; rollback on failure; refusals; WAL → DELETE;
+      read-only directory readable with `mode=ro` (no `-wal`/`-shm`); schema constraints and
+      cascades. Verified: 106 tests pass, `migrate.py` coverage 96 %.
 - [ ] Port the legacy alert logic into the worker with D16 thresholds and D20 expired rule;
       the full state machine follows in Phase 6. Manual checks also evaluate alerts.
 - [ ] Worker loop (no APScheduler): request processing every second, scheduled checks every

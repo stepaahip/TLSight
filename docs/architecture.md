@@ -177,13 +177,16 @@ sent the leaf alone; it is not proof that intermediates are missing from anythin
 ## 8. Data model (target)
 
 SQLite, `PRAGMA foreign_keys=ON`, `busy_timeout` 2000 ms. Versioned migrations in
-`worker/migrations/NNN_name.sql`, table `schema_migrations(version, applied_at)`. Before applying
-migrations the worker writes a backup with the SQLite backup API to `/data/backups/`.
+`worker/migrations/NNN_name.sql` (numbered without gaps), table
+`schema_migrations(version, name, checksum, applied_at)`; an applied migration whose file changed
+is refused. Before applying pending migrations to a non-empty DB the worker writes a backup with
+the SQLite backup API to `/data/backups/` and keeps the last 5. Timestamps are UTC text
+`YYYY-MM-DDTHH:MM:SSZ`.
 
 | Table | Purpose |
 |---|---|
 | `endpoints` | `id` (stable PK, never renumbered), `host` (lower-case, no trailing dot), `port`, `connect_ip`, `enabled`, timestamps; unique `(host, port, connect_ip)` |
-| `checks` | one row per check: result, error, expiry, identity fields, `trust_status`, `details_json`; FK → endpoints `ON DELETE CASCADE` |
+| `checks` | one row per check: trigger (`scheduled`/`manual`), `ok` + `error`, `connected_ip` (address actually used), duration, validity (`not_before_utc`, `not_after_utc`; days left are computed on read, never stored), identity fields, `trust_status`, `details_json`; FK → endpoints `ON DELETE CASCADE` |
 | `certificates` | raw DER per distinct certificate, keyed by SHA-256 fingerprint (downloads, roadmap D25) |
 | `check_certificates` | which certificates a check saw: chain kind (`presented`/`verified`), position; FK cascade from `checks` |
 | `chain_bundles` | PKCS#7 per distinct chain, built by the worker (web has no `cryptography`) |
@@ -198,7 +201,8 @@ The legacy database (legacy-notes §3) is not migrated (roadmap D8): `001_initia
 target schema in an empty DB; a DB with legacy tables (`settings`, `alerts`) is refused.
 
 Journal mode: rollback journal (`DELETE`), not WAL, because a WAL reader needs to create or write
-the `-shm` file, which a `:ro` mount does not allow. Verify with an integration test in Phase 2.
+the `-shm` file, which a `:ro` mount does not allow (verified by a test that reads from a
+read-only directory).
 Write volume is tiny, so WAL gives no benefit here.
 
 ## 9. Alerts (state machine)
