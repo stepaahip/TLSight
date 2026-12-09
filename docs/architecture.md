@@ -180,7 +180,7 @@ sent the leaf alone; it is not proof that intermediates are missing from anythin
 ## 8. Data model (target)
 
 SQLite, `PRAGMA foreign_keys=ON`, `busy_timeout` 2000 ms. Versioned migrations in
-`worker/migrations/NNN_name.sql` (numbered without gaps), table
+`worker/migrations/NNN_name.sql` (until `v1.0.0` only `001_initial`, edited in place, D35) (numbered without gaps), table
 `schema_migrations(version, name, checksum, applied_at)`; an applied migration whose file changed
 is refused. Before applying pending migrations to a non-empty DB the worker writes a backup with
 the SQLite backup API to `/data/backups/` and keeps the last 5. Timestamps are UTC text
@@ -220,10 +220,19 @@ States: `ok` → `expiring(threshold)` → `expired`; `error` after `ALERT_ERROR
 - `expired` is sent once on entering the state, no reminders (roadmap D20).
 - `recovery` is sent when the state returns to `ok`, or when the certificate fingerprint changes
   and the new certificate is `ok` (renewal). State resets then.
-- Alert state is updated in the same transaction as the check; the email is sent after commit
-  and recorded in `alerts_sent`. A failed send is retried on the next cycle (bounded), never
-  duplicated after success.
-- Thresholds from `ALERT_THRESHOLDS_DAYS` (default `30,14,7,1`).
+- `error` is sent once when the failure count reaches the limit; the next successful check
+  returns the state to `ok`/`expiring` (recovery when it lands on `ok`). The UI marks such an
+  endpoint with a warning sign and the last error on hover (D36, step 2f).
+- Alert state (`alert_state`: state, alerted threshold, `expired_alerted`, fingerprint, failure
+  count) is updated in the same transaction as the check, and a new alert is queued there with
+  its rendered subject and body (`alerts_sent`, status `pending`). Emails are sent after
+  commit, at the end of every cycle and every 5 minutes. A failed send stays `pending` and is
+  retried, at most 5 attempts, then `failed`; with SMTP not configured it is `failed` at once.
+  A `sent` alert is never sent again.
+- Manual checks evaluate alerts too. Disabled endpoints are not scanned and never alert (D38);
+  a manual check of a disabled endpoint stores the result only.
+- Emails are plain text in English (D37). Thresholds from `ALERT_THRESHOLDS_DAYS` (default
+  `30,14,7,1`).
 
 ## 10. Secrets and configuration
 

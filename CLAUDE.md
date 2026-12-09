@@ -123,4 +123,5 @@ docs/                     architecture, roadmap, configuration, development, rel
 |---|---|---|---|
 | 2026-12-06 | SonarQube quality gate | Private repo; SonarQube Cloud is paid for private projects. Revisit if public | yes |
 | 2026-12-06 | Starlette `TrustedHostMiddleware` → Flask `TRUSTED_HOSTS` | Keep Flask (fewer changes, same control) | yes |
+| 2026-12-09 | "Never edit an applied migration" | Until `v1.0.0` (no production data) `001_initial.sql` is edited in place and the dev DB is deleted after schema changes (roadmap D35). From `v1.0.0` the rule applies in full | yes |
 | 2026-12-07 | GitHub rulesets / branch protection and Code scanning (SARIF upload) | GitHub Free does not provide them for private repos. Instead: SARIF as a workflow artifact, Trivy table in the job summary, merge to `main` only with green CI. Revisit if the plan or visibility changes | yes |

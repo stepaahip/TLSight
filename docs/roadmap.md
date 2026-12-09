@@ -44,6 +44,10 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D32 (2026-12-08) | Days left are computed on read from `not_after_utc`, never stored | A stored value goes stale |
 | D33 (2026-12-09) | If any address a host resolves to is denied, the whole check is refused (`target denied: <host> resolves to <ip>, which is <reason>`) | A forbidden address hidden among allowed ones is never reached |
 | D34 (2026-12-09) | Allowed addresses are tried in DNS order; an unreachable address moves on to the next; the address that answered is stored (`connected_ip`) | Hosts with several A/AAAA records, IPv6 without connectivity |
+| D35 (2026-12-09) | Until `v1.0.0` the whole schema lives in `001_initial.sql`, edited in place; after a schema change the dev DB is deleted (`docker compose down -v`; the worker refuses a changed migration). From `v1.0.0`: normal migrations `002+`, backup before each | No production data before v1.0; migrations protect alert state and history afterwards. Exception recorded in CLAUDE.md |
+| D36 (2026-12-09) | Error alert by email after `ALERT_ERROR_AFTER_FAILURES` (3) consecutive failed checks; in the UI a yellow warning triangle in the row when the last check failed, the reason on hover | Unreadable certificates must not go unnoticed |
+| D37 (2026-12-09) | Alert emails in English | Owner preference |
+| D38 (2026-12-09) | Enable/disable per endpoint: an On/Off button pair in each row, the current state shown as the active button; new endpoints are enabled; a disabled endpoint stays listed with the whole row greyed out, is not checked on schedule, sends no alerts, and its Run button is inactive | Owner request |
 | D29 (2026-12-08) | Basic target policy moves from Phase 4 into Phase 2 step 2c: ports `ALLOWED_PORTS` (443, 8443), loopback/link-local/multicast/reserved always denied, private ranges denied except `ALLOWED_PRIVATE_NETWORKS` (D23). DNS is resolved fresh on **every** check; the worker connects to the address it has just validated (no second lookup), so DNS changes are followed | Without it the worker would be an open SSRF proxy once it is the only component with network |
 | D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
@@ -164,10 +168,21 @@ protocol · 2f new web · 2g Compose switch, remove `app/`, real-host check.
       duration; policy and DNS failures are results, not exceptions. Verified: tests with a
       local TLS server (valid, expired, self-signed, SNI, refused, handshake timeout, non-TLS,
       next-address fallback) and a fake resolver; 168 tests pass, coverage 95–97 %.
-- [ ] Port the legacy alert logic into the worker with D16 thresholds and D20 expired rule;
-      the full state machine follows in Phase 6. Manual checks also evaluate alerts.
-- [ ] Worker loop (no APScheduler): request processing every second, scheduled checks every
-      `CHECK_INTERVAL_SECONDS` (default 43200, D27), SIGTERM → finish current check and exit, heartbeat file + DB row.
+- [x] 2d: `worker/alerts.py`: state machine per architecture §9 (D16 crossing thresholds,
+      D20 one `expired` email, `error` after `ALERT_ERROR_AFTER_FAILURES`, recovery, reset on
+      renewal), English plain-text emails (D37). `worker/mailer.py`: `starttls`/`ssl`/`none`,
+      verified server certificate, password read from the secret file only when a user is set,
+      safe error texts. `worker/store.py` + `worker/service.py`: check, state and queued alert
+      in one transaction; sending after commit with up to 5 attempts; disabled endpoints never
+      alert (D38); a manual check evaluates alerts. `worker/main.py` (no APScheduler):
+      1-second tick, cycle on startup (`RUN_ON_STARTUP`) and every `CHECK_INTERVAL_SECONDS`
+      (D27), alert retry every 5 min, heartbeat file + DB row every 30 s, SIGTERM/SIGINT stop
+      between endpoints, exit codes 2 (config) / 1 (logs, migration). Verified: 213 tests pass
+      (every alert transition, local SMTP server with STARTTLS/SSL/auth failures, worker on a
+      temp DB with a fake checker, loop with a fake clock, `main()` failures), coverage
+      `service`/`store` 100 %, `alerts` 99 %, `main` 88 %; smoke run of
+      `python -m ssl_monitor.worker` in `python:3.14-slim`: migration applied, cycle finished,
+      SIGTERM → exit 0, `worker.log` mode 0640.
 - [ ] Request-file protocol (architecture §5) with strict validation, TTL, queue limits, atomic
       writes; unit tests for every rejection case.
 - [ ] UI keeps D24 and D26 (friendly errors, version, UTC timestamp format, back-to-top,
@@ -178,8 +193,8 @@ protocol · 2f new web · 2g Compose switch, remove `app/`, real-host check.
       become requests; `202` + polling; UI shows pending state.
 - [ ] Integration test: web reads while worker writes; read-only mount works with `DELETE`
       journal mode (`SQLITE_BUSY` handled).
-- [ ] SMTP password from secret file (D9), SMTP settings from env, nothing in the DB; remove
-      Fernet and `FERNET_KEY`.
+- [~] SMTP password from secret file (D9), SMTP settings from env, nothing in the DB: done in
+      the worker (2d). Pending: remove Fernet and `FERNET_KEY` with `app/` (2g).
 - [ ] Rename `SCHED_INTERVAL_SECONDS` → `CHECK_INTERVAL_SECONDS` (no compatibility: no
       deployments to keep); drop the unused `ENABLE_SCHEDULER`.
 - [ ] Hard delete via cascade; test that no dependent rows remain.

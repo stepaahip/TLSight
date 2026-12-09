@@ -1,0 +1,70 @@
+"""SMTP delivery (worker only). The password is read from the secret file at send time.
+
+Errors are raised as MailError with a short text that never contains the password.
+The SMTP server certificate is verified (default context): unlike endpoint checks, here the
+worker sends credentials.
+"""
+
+from __future__ import annotations
+
+import smtplib
+import ssl
+from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
+
+from ssl_monitor.common.config import SmtpConfig
+
+
+class MailError(Exception):
+    """Sending failed; the message is safe to log and store."""
+
+
+def _password(smtp: SmtpConfig) -> str | None:
+    if not smtp.user:
+        return None
+    try:
+        with open(smtp.password_file, encoding="utf-8") as f:
+            return f.read().strip() or None
+    except OSError as exc:
+        raise MailError(f"SMTP password file {smtp.password_file}: {exc.strerror}") from None
+
+
+def send(smtp: SmtpConfig, subject: str, body: str) -> None:
+    if not smtp.enabled:
+        raise MailError("SMTP is not configured (SMTP_HOST, SMTP_FROM, ALERT_TO)")
+    password = _password(smtp)
+
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = smtp.mail_from
+    message["To"] = ", ".join(smtp.alert_to)
+    message["Date"] = formatdate(usegmt=True)
+    message["Message-ID"] = make_msgid(domain=(smtp.mail_from or "localhost").split("@")[-1])
+    message.set_content(body)
+
+    context = ssl.create_default_context()
+    try:
+        if smtp.tls == "ssl":
+            client: smtplib.SMTP = smtplib.SMTP_SSL(
+                smtp.host, smtp.port, timeout=smtp.timeout_seconds, context=context
+            )
+        else:
+            client = smtplib.SMTP(smtp.host, smtp.port, timeout=smtp.timeout_seconds)
+        with client:
+            client.ehlo()
+            if smtp.tls == "starttls":
+                client.starttls(context=context)
+                client.ehlo()
+            if smtp.user and password:
+                client.login(smtp.user, password)
+            client.send_message(message)
+    except smtplib.SMTPAuthenticationError as exc:
+        raise MailError(f"SMTP authentication failed ({exc.smtp_code})") from None
+    except smtplib.SMTPResponseException as exc:
+        raise MailError(f"SMTP error {exc.smtp_code}") from None
+    except smtplib.SMTPException as exc:
+        raise MailError(f"SMTP error: {type(exc).__name__}") from None
+    except ssl.SSLError as exc:
+        raise MailError(f"SMTP TLS error: {exc.reason or type(exc).__name__}") from None
+    except OSError as exc:
+        raise MailError(f"SMTP connection failed: {exc.strerror or type(exc).__name__}") from None

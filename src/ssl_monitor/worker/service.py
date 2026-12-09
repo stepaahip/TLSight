@@ -1,0 +1,189 @@
+"""Worker operations: check an endpoint, run a cycle, deliver alerts.
+
+A check, its alert state and any new alert are written in one transaction; emails are sent
+after the commit and recorded in `alerts_sent` (architecture §9). A failed send stays pending
+and is retried on later cycles, at most MAX_SEND_ATTEMPTS times; a sent alert is never sent
+again.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from ssl_monitor.common.clock import to_iso, utc_now
+from ssl_monitor.common.config import SmtpConfig, WorkerConfig
+from ssl_monitor.common.db import connect_rw
+from ssl_monitor.worker import mailer, store
+from ssl_monitor.worker.alerts import EmailContext, Observation, evaluate, render_email
+from ssl_monitor.worker.checker import CheckResult, Timeouts, run_check
+from ssl_monitor.worker.targets import TargetPolicy
+
+log = logging.getLogger("ssl_monitor.worker")
+
+MAX_SEND_ATTEMPTS = 5
+
+type Checker = Callable[[str, int, str | None, TargetPolicy, Timeouts], CheckResult]
+type Sender = Callable[[SmtpConfig, str, str], None]
+
+
+@dataclass
+class Worker:
+    config: WorkerConfig
+    check: Checker = run_check
+    send: Sender = mailer.send
+    policy: TargetPolicy = field(init=False)
+    timeouts: Timeouts = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.policy = TargetPolicy.from_config(self.config)
+        self.timeouts = Timeouts(
+            self.config.connect_timeout_seconds, self.config.handshake_timeout_seconds
+        )
+
+    # -- checks ---------------------------------------------------------------------------
+
+    def check_endpoint(self, endpoint: store.Endpoint, trigger: str) -> int | None:
+        """Check one endpoint and store the result. Returns the check id, or None when the
+        endpoint was deleted meanwhile."""
+        result = self.check(
+            endpoint.host, endpoint.port, endpoint.connect_ip, self.policy, self.timeouts
+        )
+        now = utc_now()
+        checked_at = to_iso(now)
+        alert_kind = None
+        with connect_rw(self.config.db_path) as conn:
+            current = store.get_endpoint(conn, endpoint.id)
+            if current is None:
+                log.info("event=check_skipped endpoint_id=%s reason=deleted", endpoint.id)
+                return None
+            check_id = store.insert_check(conn, endpoint.id, checked_at, trigger, result)
+            if current.enabled:  # disabled endpoints send no alerts (D38)
+                previous = store.load_alert_state(conn, endpoint.id)
+                observation = Observation(
+                    ok=result.ok,
+                    not_after_utc=result.leaf.not_after_utc if result.leaf else None,
+                    fingerprint_sha256=result.leaf.fingerprint_sha256 if result.leaf else None,
+                    error=result.error,
+                )
+                state, event = evaluate(
+                    previous,
+                    observation,
+                    now=now,
+                    thresholds_days=self.config.alert_thresholds_days,
+                    error_after_failures=self.config.alert_error_after_failures,
+                )
+                store.save_alert_state(conn, endpoint.id, state, checked_at)
+                if event is not None:
+                    leaf = result.leaf
+                    subject, body = render_email(
+                        event,
+                        EmailContext(
+                            endpoint_id=endpoint.id,
+                            host=endpoint.host,
+                            port=endpoint.port,
+                            connect_ip=endpoint.connect_ip,
+                            checked_at=checked_at,
+                            not_after_utc=to_iso(leaf.not_after_utc) if leaf else None,
+                            subject=leaf.subject if leaf else None,
+                            issuer=leaf.issuer if leaf else None,
+                            serial_hex=leaf.serial_hex if leaf else None,
+                            fingerprint_sha256=leaf.fingerprint_sha256 if leaf else None,
+                            connected_ip=result.connected_ip,
+                            error=result.error,
+                            consecutive_failures=state.consecutive_failures or None,
+                        ),
+                    )
+                    store.queue_alert(conn, endpoint.id, event, subject, body, checked_at)
+                    alert_kind = event.kind
+
+        days_left = result.leaf.days_left(now) if result.leaf else None
+        log.info(
+            "event=check_result endpoint_id=%s host=%s port=%s trigger=%s ok=%s days_left=%s"
+            " connected_ip=%s duration_ms=%s error=%r",
+            endpoint.id,
+            endpoint.host,
+            endpoint.port,
+            trigger,
+            result.ok,
+            days_left,
+            result.connected_ip,
+            result.duration_ms,
+            result.error,
+        )
+        if alert_kind:
+            log.info("event=alert_queued endpoint_id=%s kind=%s", endpoint.id, alert_kind)
+        return check_id
+
+    def run_cycle(self, stop: threading.Event | None = None) -> int:
+        """Check every enabled endpoint once; stop between endpoints when asked."""
+        started = to_iso(utc_now())
+        with connect_rw(self.config.db_path) as conn:
+            endpoints = store.enabled_endpoints(conn)
+            store.record_cycle(conn, started, None, None)
+        log.info("event=cycle_start endpoints=%s", len(endpoints))
+        checked = 0
+        for endpoint in endpoints:
+            if stop is not None and stop.is_set():
+                log.info("event=cycle_interrupted checked=%s", checked)
+                break
+            self.check_endpoint(endpoint, "scheduled")
+            checked += 1
+        with connect_rw(self.config.db_path) as conn:
+            store.record_cycle(conn, started, to_iso(utc_now()), checked)
+        log.info("event=cycle_finish checked=%s", checked)
+        self.deliver_alerts()
+        return checked
+
+    # -- alerts ---------------------------------------------------------------------------
+
+    def deliver_alerts(self) -> int:
+        """Send pending alerts. Returns the number sent."""
+        with connect_rw(self.config.db_path) as conn:
+            pending = store.pending_alerts(conn)
+        sent = 0
+        for alert in pending:
+            attempts = alert.attempts + 1
+            try:
+                self.send(self.config.smtp, alert.subject, alert.body)
+            except mailer.MailError as exc:
+                final = attempts >= MAX_SEND_ATTEMPTS or not self.config.smtp.enabled
+                with connect_rw(self.config.db_path) as conn:
+                    store.mark_alert(
+                        conn,
+                        alert.id,
+                        status="failed" if final else "pending",
+                        attempts=attempts,
+                        last_error=str(exc),
+                        sent_at=None,
+                    )
+                log.warning(
+                    "event=alert_send_failed alert_id=%s endpoint_id=%s kind=%s attempt=%s"
+                    " final=%s error=%r",
+                    alert.id,
+                    alert.endpoint_id,
+                    alert.kind,
+                    attempts,
+                    final,
+                    str(exc),
+                )
+                continue
+            with connect_rw(self.config.db_path) as conn:
+                store.mark_alert(
+                    conn,
+                    alert.id,
+                    status="sent",
+                    attempts=attempts,
+                    last_error=None,
+                    sent_at=to_iso(utc_now()),
+                )
+            sent += 1
+            log.info(
+                "event=alert_sent alert_id=%s endpoint_id=%s kind=%s",
+                alert.id,
+                alert.endpoint_id,
+                alert.kind,
+            )
+        return sent

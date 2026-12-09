@@ -230,8 +230,8 @@ def test_delete_cascades(db_path):
             (endpoint_id, NOW),
         )
         conn.execute(
-            "INSERT INTO alerts_sent (endpoint_id, kind, status, created_at)"
-            " VALUES (?, 'expiring', 'sent', ?)",
+            "INSERT INTO alerts_sent (endpoint_id, kind, subject, body, status, created_at)"
+            " VALUES (?, 'expiring', 's', 'b', 'sent', ?)",
             (endpoint_id, NOW),
         )
 

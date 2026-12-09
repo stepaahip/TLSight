@@ -1,4 +1,5 @@
 -- 001_initial: target schema (architecture §8). The legacy database is not migrated (D8).
+-- Until v1.0.0 this file is edited in place and dev databases are recreated (D35).
 -- Timestamps: UTC text 'YYYY-MM-DDTHH:MM:SSZ'. Unknown values are NULL, never 0 or ''.
 
 CREATE TABLE endpoints (
@@ -41,7 +42,8 @@ CREATE INDEX ix_checks_endpoint_latest ON checks (endpoint_id, id DESC);
 CREATE TABLE alert_state (
   endpoint_id           INTEGER PRIMARY KEY REFERENCES endpoints (id) ON DELETE CASCADE,
   state                 TEXT    NOT NULL CHECK (state IN ('ok', 'expiring', 'expired', 'error')),
-  threshold_days        INTEGER NULL,   -- lowest threshold already alerted (state 'expiring')
+  threshold_days        INTEGER NULL,   -- lowest expiry threshold alerted for this certificate
+  expired_alerted       INTEGER NOT NULL DEFAULT 0 CHECK (expired_alerted IN (0, 1)),
   fingerprint_sha256    TEXT    NULL,   -- certificate the state belongs to (renewal detection)
   consecutive_failures  INTEGER NOT NULL DEFAULT 0 CHECK (consecutive_failures >= 0),
   updated_at            TEXT    NOT NULL
@@ -53,6 +55,8 @@ CREATE TABLE alerts_sent (
   kind                TEXT    NOT NULL CHECK (kind IN ('expiring', 'expired', 'error', 'recovery')),
   threshold_days      INTEGER NULL,
   fingerprint_sha256  TEXT    NULL,
+  subject             TEXT    NOT NULL,   -- rendered once: retries send the same email
+  body                TEXT    NOT NULL,
   status              TEXT    NOT NULL CHECK (status IN ('pending', 'sent', 'failed')),
   attempts            INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
   last_error          TEXT    NULL,

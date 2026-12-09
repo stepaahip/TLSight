@@ -48,6 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Worker checker and target policy (step 2c, not used by the running app yet): one DNS
   lookup per check, every address validated, private networks only via
   `ALLOWED_PRIVATE_NETWORKS`, addresses tried in DNS order, readable error texts.
+- Worker loop, alerts and mailer (step 2d, not used by the running app yet): alert state
+  machine (thresholds 30/14/7/1, one `expired` email, error after 3 failed checks, recovery,
+  reset on renewal), English plain-text emails, SMTP password from a secret file, bounded
+  retries; scheduled cycle every 12 hours (`CHECK_INTERVAL_SECONDS`), heartbeat, graceful
+  stop. Run with `python -m ssl_monitor.worker`.
 - `scripts/dev.sh`: lint and tests in a throwaway Python 3.14 container.
 - Tooling: `pyproject.toml` (ruff with bandit rules, pytest, coverage),
   `requirements/{web,worker,dev}.in` with hashed lock files.
