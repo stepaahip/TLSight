@@ -45,6 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stdout with secret masking, build info. `docs/configuration.md`.
 - Schema migrations for the new worker (step 2b): runner with checksums and backups (last 5),
   `001_initial` with the target schema (unique endpoints, cascades, `DELETE` journal mode).
+- Worker checker and target policy (step 2c, not used by the running app yet): one DNS
+  lookup per check, every address validated, private networks only via
+  `ALLOWED_PRIVATE_NETWORKS`, addresses tried in DNS order, readable error texts.
 - `scripts/dev.sh`: lint and tests in a throwaway Python 3.14 container.
 - Tooling: `pyproject.toml` (ruff with bandit rules, pytest, coverage),
   `requirements/{web,worker,dev}.in` with hashed lock files.

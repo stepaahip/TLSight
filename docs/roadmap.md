@@ -42,6 +42,8 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D30 (2026-12-08) | Backups before migrations in `<db dir>/backups/` (`/data/backups/`), last 5 kept | Owner decision |
 | D31 (2026-12-08) | Each check stores the IP address actually connected to (`checks.connected_ip`) | IPs change with DNS; history shows which server answered |
 | D32 (2026-12-08) | Days left are computed on read from `not_after_utc`, never stored | A stored value goes stale |
+| D33 (2026-12-09) | If any address a host resolves to is denied, the whole check is refused (`target denied: <host> resolves to <ip>, which is <reason>`) | A forbidden address hidden among allowed ones is never reached |
+| D34 (2026-12-09) | Allowed addresses are tried in DNS order; an unreachable address moves on to the next; the address that answered is stored (`connected_ip`) | Hosts with several A/AAAA records, IPv6 without connectivity |
 | D29 (2026-12-08) | Basic target policy moves from Phase 4 into Phase 2 step 2c: ports `ALLOWED_PORTS` (443, 8443), loopback/link-local/multicast/reserved always denied, private ranges denied except `ALLOWED_PRIVATE_NETWORKS` (D23). DNS is resolved fresh on **every** check; the worker connects to the address it has just validated (no second lookup), so DNS changes are followed | Without it the worker would be an open SSRF proxy once it is the only component with network |
 | D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
@@ -152,6 +154,16 @@ protocol · 2f new web · 2g Compose switch, remove `app/`, real-host check.
       top of data without loss and makes a backup; rollback on failure; refusals; WAL → DELETE;
       read-only directory readable with `mode=ro` (no `-wal`/`-shm`); schema constraints and
       cascades. Verified: 106 tests pass, `migrate.py` coverage 96 %.
+- [x] 2c: `worker/targets.py` (D29, D33): host normalization (lower-case, IDN → punycode, RFC
+      1123 labels, IP literals), `ALLOWED_PORTS`, one DNS lookup per check, every address
+      checked (loopback, link-local, multicast, unspecified, reserved, IPv4 embedded in IPv6
+      incl. NAT64 always denied; non-global denied unless in `ALLOWED_PRIVATE_NETWORKS`).
+      `worker/checker.py` (D34): connects only to validated addresses in DNS order, separate
+      connect/handshake timeouts, CERT_NONE read-only handshake with SNI (none for IP
+      literals), leaf parsed by `x509.py`, short error texts, result with `connected_ip` and
+      duration; policy and DNS failures are results, not exceptions. Verified: tests with a
+      local TLS server (valid, expired, self-signed, SNI, refused, handshake timeout, non-TLS,
+      next-address fallback) and a fake resolver; 168 tests pass, coverage 95–97 %.
 - [ ] Port the legacy alert logic into the worker with D16 thresholds and D20 expired rule;
       the full state machine follows in Phase 6. Manual checks also evaluate alerts.
 - [ ] Worker loop (no APScheduler): request processing every second, scheduled checks every

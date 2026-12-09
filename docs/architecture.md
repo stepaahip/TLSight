@@ -127,6 +127,9 @@ the result arrives or times out.
   resulting address and connects to the checked address (no second resolution inside the same
   check → no DNS rebinding between check and use). Nothing is pinned between checks, so IP
   changes in DNS are followed.
+- If **any** resolved address is denied, the whole check is refused (D33). Allowed addresses are
+  tried in DNS order: an unreachable one (refused, timeout) moves on to the next; once TCP is
+  connected, that address decides the result and is stored as `checks.connected_ip` (D34).
 - Always denied: loopback, link-local (incl. `169.254.169.254`), multicast, unspecified,
   reserved, IPv4-mapped/compat forms of denied addresses.
 - Private ranges (RFC 1918, ULA `fc00::/7`, CGNAT `100.64.0.0/10`) are denied by default.
