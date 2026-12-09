@@ -87,7 +87,7 @@ Local build from source: `docker compose -f docker-compose.yml -f docker-compose
 | [docs/architecture.md](docs/architecture.md) | Components, privilege model, request-file protocol, data model, design history |
 | [docs/roadmap.md](docs/roadmap.md) | Development plan and status |
 | [docs/legacy-notes.md](docs/legacy-notes.md) | What the v0.1.x code actually does (input for migrations) |
-| `docs/configuration.md` | Environment variables and secrets (Phase 2) |
+| [docs/configuration.md](docs/configuration.md) | Environment variables and secrets |
 | [docs/development.md](docs/development.md) | Local setup, tests, dependency updates |
 | `docs/releasing.md` | Release process and image verification (Phase 8) |
 | [SECURITY.md](SECURITY.md) | Security model, known limitations, reporting |

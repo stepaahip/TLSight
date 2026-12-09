@@ -1,0 +1,124 @@
+import ipaddress
+
+import pytest
+
+from ssl_monitor.common.config import (
+    ConfigError,
+    load_web_config,
+    load_worker_config,
+)
+
+
+def test_worker_defaults():
+    c = load_worker_config({})
+
+    assert c.db_path == "/data/app.db"
+    assert c.check_interval_seconds == 43200
+    assert c.allowed_ports == (443, 8443)
+    assert c.allowed_private_networks == ()
+    assert c.alert_thresholds_days == (30, 14, 7, 1)
+    assert c.smtp.tls == "starttls"
+    assert c.smtp.enabled is False
+    assert c.log.max_bytes == 10 * 1024 * 1024
+
+
+def test_empty_values_count_as_unset():
+    c = load_worker_config({"CHECK_INTERVAL_SECONDS": "", "SMTP_HOST": "  "})
+
+    assert c.check_interval_seconds == 43200
+    assert c.smtp.host is None
+
+
+def test_worker_values():
+    c = load_worker_config(
+        {
+            "CHECK_INTERVAL_SECONDS": "3600",
+            "ALLOWED_PORTS": "8443, 443, 443",
+            "ALLOWED_PRIVATE_NETWORKS": "10.29.0.0/16,10.30.0.0/16",
+            "ALERT_THRESHOLDS_DAYS": "7,30,14",
+            "RUN_ON_STARTUP": "false",
+            "SMTP_HOST": "smtp.gmail.com",
+            "SMTP_TLS": "SSL",
+            "SMTP_PORT": "465",
+            "SMTP_FROM": "monitor@example.com",
+            "ALERT_TO": "a@example.com, b@example.com",
+        }
+    )
+
+    assert c.check_interval_seconds == 3600
+    assert c.allowed_ports == (443, 8443)
+    assert c.allowed_private_networks == (
+        ipaddress.ip_network("10.29.0.0/16"),
+        ipaddress.ip_network("10.30.0.0/16"),
+    )
+    assert c.alert_thresholds_days == (30, 14, 7)
+    assert c.run_on_startup is False
+    assert c.smtp.tls == "ssl"
+    assert c.smtp.enabled is True
+    assert c.smtp.alert_to == ("a@example.com", "b@example.com")
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        ({"CHECK_INTERVAL_SECONDS": "abc"}, "CHECK_INTERVAL_SECONDS: not an integer"),
+        ({"CHECK_INTERVAL_SECONDS": "10"}, "outside 60.."),
+        ({"ALLOWED_PORTS": "443,70000"}, "port 70000 is outside"),
+        ({"ALLOWED_PORTS": ","}, "at least one port"),
+        ({"ALLOWED_PRIVATE_NETWORKS": "127.0.0.0/8"}, "loopback"),
+        ({"ALLOWED_PRIVATE_NETWORKS": "169.254.0.0/16"}, "link-local"),
+        ({"ALLOWED_PRIVATE_NETWORKS": "8.8.8.0/24"}, "not a private network"),
+        ({"ALLOWED_PRIVATE_NETWORKS": "10.29.0.1/16"}, "not a network in CIDR form"),
+        ({"SMTP_TLS": "tls"}, "SMTP_TLS: 'tls' is not one of"),
+        ({"SMTP_HOST": "smtp.example.com"}, "SMTP_FROM and ALERT_TO are required"),
+        ({"ALERT_TO": "not-an-email"}, "not an email address"),
+        ({"RUN_ON_STARTUP": "maybe"}, "not a boolean"),
+        ({"DB_PATH": "data/app.db"}, "must be an absolute path"),
+        ({"ALERT_THRESHOLDS_DAYS": "30,0"}, "threshold 0 is outside"),
+        ({"LOG_LEVEL": "TRACE"}, "LOG_LEVEL"),
+    ],
+)
+def test_worker_invalid(env, message):
+    with pytest.raises(ConfigError, match=message):
+        load_worker_config(env)
+
+
+def test_all_errors_reported_at_once():
+    with pytest.raises(ConfigError) as info:
+        load_worker_config({"CHECK_INTERVAL_SECONDS": "x", "ALLOWED_PORTS": "0"})
+
+    assert "CHECK_INTERVAL_SECONDS" in str(info.value)
+    assert "ALLOWED_PORTS" in str(info.value)
+
+
+def test_startup_warnings():
+    c = load_worker_config(
+        {
+            "ALLOWED_PRIVATE_NETWORKS": "10.29.0.0/16",
+            "SMTP_HOST": "smtp.example.com",
+            "SMTP_TLS": "none",
+            "SMTP_FROM": "m@example.com",
+            "ALERT_TO": "a@example.com",
+        }
+    )
+
+    warnings = c.startup_warnings()
+    assert any("10.29.0.0/16" in w for w in warnings)
+    assert any("SMTP_TLS=none" in w for w in warnings)
+
+
+def test_warns_when_smtp_missing():
+    assert any("SMTP is not configured" in w for w in load_worker_config({}).startup_warnings())
+
+
+def test_web_config():
+    c = load_web_config({"TRUSTED_HOSTS": "Monitor.Example.com, 127.0.0.1"})
+
+    assert c.trusted_hosts == ("monitor.example.com", "127.0.0.1")
+    assert c.db_path == "/data/app.db"
+
+
+def test_web_config_has_no_secret_settings():
+    c = load_web_config({"SMTP_PASSWORD_FILE": "/run/secrets/smtp_password"})
+
+    assert not any("smtp" in name for name in type(c).__dataclass_fields__)

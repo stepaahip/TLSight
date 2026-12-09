@@ -40,6 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ssl_monitor.common` (Phase 2 step 2a, not used by the running app yet): validated
+  configuration, read-only and read-write SQLite connections, logging to a rotated file and
+  stdout with secret masking, build info. `docs/configuration.md`.
+- `scripts/dev.sh`: lint and tests in a throwaway Python 3.14 container.
 - Tooling: `pyproject.toml` (ruff with bandit rules, pytest, coverage),
   `requirements/{web,worker,dev}.in` with hashed lock files.
 - `ssl_monitor.worker.x509`: DER leaf parser (subject, issuer, serial, validity, SAN DNS/IP,

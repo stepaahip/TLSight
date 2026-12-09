@@ -130,7 +130,12 @@ Steps (D28), each with tests, merged into `feature/phase2-split`:
 2c checker + basic target policy (D29) · 2d worker loop, alerts, mailer · 2e request-file
 protocol · 2f new web · 2g Compose switch, remove `app/`, real-host check.
 
-- [ ] Package layout `src/ssl_monitor/{common,web,worker}`.
+- [x] 2a: `src/ssl_monitor/common`: `config` (all variables validated at startup, every error
+      reported at once, startup WARNINGs for less safe options), `db` (`connect_ro` with
+      `mode=ro` + `query_only`, `connect_rw` with foreign keys, one transaction, always closed),
+      `logs` (rotated file `0640` + stdout, same format, UTC, fail fast on a missing/read-only
+      directory, secret masking filter), `masking`, `version` (build info, first log line);
+      `docs/configuration.md`. Verified: 78 tests, coverage of `common` 94–100 %.
 - [ ] Migration runner + `schema_migrations`; backup (SQLite backup API) before applying
       pending migrations to a non-empty DB.
 - [ ] `001_initial` (D8): target schema from architecture §8 — `endpoints` with
@@ -159,7 +164,7 @@ protocol · 2f new web · 2g Compose switch, remove `app/`, real-host check.
 - [ ] Rename `SCHED_INTERVAL_SECONDS` → `CHECK_INTERVAL_SECONDS` (no compatibility: no
       deployments to keep); drop the unused `ENABLE_SCHEDULER`.
 - [ ] Hard delete via cascade; test that no dependent rows remain.
-- [ ] `docs/configuration.md`, `.env.example`.
+- [~] `docs/configuration.md` (written in 2a), `.env.example` (at the switch, 2g).
 
 Done when: all legacy features work through the new path; web has no code path that writes the
 DB; endpoints added on the real host survive `docker compose up -d --force-recreate`.

@@ -1,0 +1,302 @@
+"""Configuration from environment variables, validated at startup (docs/configuration.md).
+
+Every value is parsed and checked once; an invalid value stops the process with a clear
+message (fail fast). Empty variables count as unset (Compose `${VAR:-}` yields ""). Secrets are
+never read here: only the path of the SMTP password file is configured; the worker's mailer
+reads the file when it sends.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import os
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath
+from typing import Literal
+
+type Network = ipaddress.IPv4Network | ipaddress.IPv6Network
+type SmtpTls = Literal["starttls", "ssl", "none"]
+
+LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+DEFAULT_TRUSTED_HOSTS = ("127.0.0.1", "localhost", "[::1]")
+DEFAULT_ALLOWED_PORTS = (443, 8443)
+DEFAULT_ALERT_THRESHOLDS_DAYS = (30, 14, 7, 1)
+# Path of the Docker secret file, not a secret itself.
+DEFAULT_SMTP_PASSWORD_FILE = "/run/secrets/smtp_password"  # noqa: S105
+SMTP_TLS_MODES: tuple[SmtpTls, ...] = ("starttls", "ssl", "none")
+
+
+class ConfigError(ValueError):
+    """One or more environment variables are invalid."""
+
+
+class _Env:
+    """Reads variables and collects every error, so one run reports all of them."""
+
+    def __init__(self, env: Mapping[str, str]) -> None:
+        self._env = env
+        self.errors: list[str] = []
+
+    def raw(self, name: str) -> str | None:
+        value = self._env.get(name)
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
+    def text(self, name: str, default: str | None = None) -> str | None:
+        value = self.raw(name)
+        return default if value is None else value
+
+    def int(self, name: str, default: int, *, minimum: int, maximum: int) -> int:
+        value = self.raw(name)
+        if value is None:
+            return default
+        try:
+            number = int(value, 10)
+        except ValueError:
+            self.errors.append(f"{name}: not an integer: {value!r}")
+            return default
+        if not minimum <= number <= maximum:
+            self.errors.append(f"{name}: {number} is outside {minimum}..{maximum}")
+            return default
+        return number
+
+    def choice[T: str](self, name: str, default: T, choices: tuple[T, ...]) -> T:
+        value = self.raw(name)
+        if value is None:
+            return default
+        for choice in choices:
+            if value.lower() == choice.lower():
+                return choice
+        self.errors.append(f"{name}: {value!r} is not one of {', '.join(choices)}")
+        return default
+
+    def csv[T](self, name: str, default: tuple[T, ...], parse: Callable[[str], T]) -> tuple[T, ...]:
+        value = self.raw(name)
+        if value is None:
+            return default
+        items: list[T] = []
+        for part in value.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            try:
+                items.append(parse(part))
+            except ValueError as exc:
+                self.errors.append(f"{name}: {exc}")
+        return tuple(items)
+
+    def abs_path(self, name: str, default: str) -> str:
+        value = self.text(name, default) or default
+        if not PurePosixPath(value).is_absolute():
+            self.errors.append(f"{name}: must be an absolute path: {value!r}")
+            return default
+        return value
+
+
+def _port(text: str) -> int:
+    try:
+        port = int(text, 10)
+    except ValueError:
+        raise ValueError(f"not a port: {text!r}") from None
+    if not 1 <= port <= 65535:
+        raise ValueError(f"port {port} is outside 1..65535")
+    return port
+
+
+def _threshold(text: str) -> int:
+    try:
+        days = int(text, 10)
+    except ValueError:
+        raise ValueError(f"not a number of days: {text!r}") from None
+    if not 1 <= days <= 365:
+        raise ValueError(f"threshold {days} is outside 1..365")
+    return days
+
+
+def _private_network(text: str) -> Network:
+    """A network that may be opened as a check target (roadmap D23)."""
+    try:
+        network = ipaddress.ip_network(text, strict=True)
+    except ValueError as exc:
+        raise ValueError(f"not a network in CIDR form: {text!r} ({exc})") from None
+    if network.is_loopback or network.is_link_local or network.is_multicast:
+        raise ValueError(f"{network} is loopback, link-local or multicast: never allowed")
+    if network.is_unspecified or network.is_reserved:
+        raise ValueError(f"{network} is unspecified or reserved: never allowed")
+    if not network.is_private:
+        raise ValueError(f"{network} is not a private network; public targets need no opt-in")
+    return network
+
+
+def _email(text: str) -> str:
+    local, at, domain = text.partition("@")
+    if not at or not local or "." not in domain or any(c.isspace() for c in text):
+        raise ValueError(f"not an email address: {text!r}")
+    return text
+
+
+@dataclass(frozen=True, slots=True)
+class LogConfig:
+    dir: str = "/logs"
+    level: str = "INFO"
+    max_bytes: int = 10 * 1024 * 1024
+    backup_count: int = 5
+
+
+@dataclass(frozen=True, slots=True)
+class SmtpConfig:
+    host: str | None = None
+    port: int = 587
+    tls: SmtpTls = "starttls"
+    user: str | None = None
+    password_file: str = DEFAULT_SMTP_PASSWORD_FILE
+    mail_from: str | None = None
+    alert_to: tuple[str, ...] = ()
+    timeout_seconds: int = 15
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.host and self.mail_from and self.alert_to)
+
+
+@dataclass(frozen=True, slots=True)
+class WebConfig:
+    db_path: str = "/data/app.db"
+    ipc_dir: str = "/ipc"
+    log: LogConfig = field(default_factory=LogConfig)
+    trusted_hosts: tuple[str, ...] = DEFAULT_TRUSTED_HOSTS
+    max_pending_requests: int = 20
+
+
+@dataclass(frozen=True, slots=True)
+class WorkerConfig:
+    db_path: str = "/data/app.db"
+    ipc_dir: str = "/ipc"
+    log: LogConfig = field(default_factory=LogConfig)
+    check_interval_seconds: int = 43200  # 12 hours (roadmap D27)
+    run_on_startup: bool = True
+    connect_timeout_seconds: int = 5
+    handshake_timeout_seconds: int = 5
+    allowed_ports: tuple[int, ...] = DEFAULT_ALLOWED_PORTS
+    allowed_private_networks: tuple[Network, ...] = ()
+    request_ttl_seconds: int = 60
+    result_ttl_seconds: int = 120
+    max_pending_requests: int = 20
+    alert_thresholds_days: tuple[int, ...] = DEFAULT_ALERT_THRESHOLDS_DAYS
+    alert_error_after_failures: int = 3
+    smtp: SmtpConfig = field(default_factory=SmtpConfig)
+
+    def startup_warnings(self) -> list[str]:
+        """Less safe options in use, logged as WARNING at startup (architecture §10)."""
+        warnings = []
+        if self.allowed_private_networks:
+            nets = ", ".join(str(n) for n in self.allowed_private_networks)
+            warnings.append(f"ALLOWED_PRIVATE_NETWORKS is set: checks may reach {nets}")
+        if self.smtp.host and self.smtp.tls == "none":
+            warnings.append("SMTP_TLS=none: SMTP credentials and alerts are sent in clear text")
+        if not self.smtp.enabled:
+            warnings.append("SMTP is not configured (SMTP_HOST, SMTP_FROM, ALERT_TO): no alerts")
+        return warnings
+
+
+def _log_config(e: _Env) -> LogConfig:
+    return LogConfig(
+        dir=e.abs_path("LOG_DIR", "/logs"),
+        level=e.choice("LOG_LEVEL", "INFO", LOG_LEVELS),
+        max_bytes=e.int("LOG_MAX_BYTES", 10 * 1024 * 1024, minimum=64 * 1024, maximum=1 << 30),
+        backup_count=e.int("LOG_BACKUP_COUNT", 5, minimum=1, maximum=100),
+    )
+
+
+def _bool(e: _Env, name: str, default: bool) -> bool:
+    value = e.raw(name)
+    if value is None:
+        return default
+    if value.lower() in ("1", "true", "yes", "on"):
+        return True
+    if value.lower() in ("0", "false", "no", "off"):
+        return False
+    e.errors.append(f"{name}: not a boolean (true/false): {value!r}")
+    return default
+
+
+def _single[T](e: _Env, name: str, parse: Callable[[str], T]) -> T | None:
+    value = e.raw(name)
+    if value is None:
+        return None
+    try:
+        return parse(value)
+    except ValueError as exc:
+        e.errors.append(f"{name}: {exc}")
+        return None
+
+
+def _raise_if_errors(e: _Env) -> None:
+    if e.errors:
+        raise ConfigError("invalid configuration:\n  " + "\n  ".join(e.errors))
+
+
+def load_web_config(env: Mapping[str, str] | None = None) -> WebConfig:
+    e = _Env(os.environ if env is None else env)
+    config = WebConfig(
+        db_path=e.abs_path("DB_PATH", "/data/app.db"),
+        ipc_dir=e.abs_path("IPC_DIR", "/ipc"),
+        log=_log_config(e),
+        trusted_hosts=e.csv("TRUSTED_HOSTS", DEFAULT_TRUSTED_HOSTS, str.lower),
+        max_pending_requests=e.int("MAX_PENDING_REQUESTS", 20, minimum=1, maximum=1000),
+    )
+    if not config.trusted_hosts:
+        e.errors.append("TRUSTED_HOSTS: at least one host is required")
+    _raise_if_errors(e)
+    return config
+
+
+def load_worker_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
+    e = _Env(os.environ if env is None else env)
+
+    smtp_port = e.int("SMTP_PORT", 587, minimum=1, maximum=65535)
+    smtp = SmtpConfig(
+        host=e.text("SMTP_HOST"),
+        port=smtp_port,
+        tls=e.choice("SMTP_TLS", "starttls", SMTP_TLS_MODES),
+        user=e.text("SMTP_USER"),
+        password_file=e.abs_path("SMTP_PASSWORD_FILE", DEFAULT_SMTP_PASSWORD_FILE),
+        mail_from=_single(e, "SMTP_FROM", _email),
+        alert_to=e.csv("ALERT_TO", (), _email),
+        timeout_seconds=e.int("SMTP_TIMEOUT_SECONDS", 15, minimum=1, maximum=120),
+    )
+    if smtp.host and not (smtp.mail_from and smtp.alert_to):
+        e.errors.append("SMTP_HOST is set: SMTP_FROM and ALERT_TO are required too")
+
+    thresholds = e.csv("ALERT_THRESHOLDS_DAYS", DEFAULT_ALERT_THRESHOLDS_DAYS, _threshold)
+    if not thresholds:
+        e.errors.append("ALERT_THRESHOLDS_DAYS: at least one threshold is required")
+
+    ports = e.csv("ALLOWED_PORTS", DEFAULT_ALLOWED_PORTS, _port)
+    if not ports:
+        e.errors.append("ALLOWED_PORTS: at least one port is required")
+
+    config = WorkerConfig(
+        db_path=e.abs_path("DB_PATH", "/data/app.db"),
+        ipc_dir=e.abs_path("IPC_DIR", "/ipc"),
+        log=_log_config(e),
+        check_interval_seconds=e.int(
+            "CHECK_INTERVAL_SECONDS", 43200, minimum=60, maximum=7 * 86400
+        ),
+        run_on_startup=_bool(e, "RUN_ON_STARTUP", True),
+        connect_timeout_seconds=e.int("CONNECT_TIMEOUT_SECONDS", 5, minimum=1, maximum=60),
+        handshake_timeout_seconds=e.int("HANDSHAKE_TIMEOUT_SECONDS", 5, minimum=1, maximum=60),
+        allowed_ports=tuple(sorted(set(ports))),
+        allowed_private_networks=e.csv("ALLOWED_PRIVATE_NETWORKS", (), _private_network),
+        request_ttl_seconds=e.int("REQUEST_TTL_SECONDS", 60, minimum=5, maximum=3600),
+        result_ttl_seconds=e.int("RESULT_TTL_SECONDS", 120, minimum=5, maximum=3600),
+        max_pending_requests=e.int("MAX_PENDING_REQUESTS", 20, minimum=1, maximum=1000),
+        alert_thresholds_days=tuple(sorted(set(thresholds), reverse=True)),
+        alert_error_after_failures=e.int("ALERT_ERROR_AFTER_FAILURES", 3, minimum=1, maximum=100),
+        smtp=smtp,
+    )
+    _raise_if_errors(e)
+    return config

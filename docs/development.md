@@ -14,13 +14,12 @@ python3.14 -m venv .venv && . .venv/bin/activate
 pip install --require-hashes -r requirements/dev.txt
 ```
 
-Without a local `venv`, run any command in a throwaway container:
+Without a local `venv` (enough for everything), use the container helper:
 
 ```bash
-docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/src -w /src python:3.14-slim sh -c \
-  'python -m venv /tmp/v && . /tmp/v/bin/activate \
-   && pip install -q --require-hashes -r requirements/dev.txt \
-   && ruff check . && ruff format --check . && pytest --cov'
+scripts/dev.sh                         # ruff check + format check + pytest with coverage
+scripts/dev.sh pytest -k config -q     # any command
+scripts/dev.sh ruff format .           # format in place
 ```
 
 ## Checks (same as CI)
