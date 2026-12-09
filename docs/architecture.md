@@ -123,8 +123,10 @@ the result arrives or times out.
 - `host`: ASCII only (IDN as punycode), lower-cased, RFC 1123 labels, ≤ 253 chars.
 - `port`: integer in `ALLOWED_PORTS` (default `443,8443`).
 - `connect_ip`: optional; must parse as IPv4/IPv6.
-- The worker resolves `host` once (if no `connect_ip`), checks **every** resulting address and
-  connects to the checked address (no second resolution → no DNS rebinding between check and use).
+- On **every** check the worker resolves `host` afresh (if no `connect_ip`), checks **every**
+  resulting address and connects to the checked address (no second resolution inside the same
+  check → no DNS rebinding between check and use). Nothing is pinned between checks, so IP
+  changes in DNS are followed.
 - Always denied: loopback, link-local (incl. `169.254.169.254`), multicast, unspecified,
   reserved, IPv4-mapped/compat forms of denied addresses.
 - Private ranges (RFC 1918, ULA `fc00::/7`, CGNAT `100.64.0.0/10`) are denied by default.

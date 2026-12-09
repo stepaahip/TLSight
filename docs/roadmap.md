@@ -37,6 +37,9 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D23 (2026-12-08) | The owner will monitor hosts in `10.29.0.0/16` and `10.30.0.0/16` (both full `/16`, confirmed). Opt-in by CIDR list `ALLOWED_PRIVATE_NETWORKS` (not an all-or-nothing switch); project Compose networks pinned to subnets outside the allowed list | Internal certificates without opening every private range; Docker's default pools (`172.17.0.0/12`) overlap these ranges |
 | D25 (2026-12-08) | Every endpoint has its own page (host in the table is a link): leaf details, issuing CA, presented and verified chain, trust status, history. Each certificate and the whole chain downloadable as PEM, DER (`.cer`), PEM bundle (`fullchain.pem`), PKCS#7 (`.p7b`) and a ZIP with all of them | Owner request; replaces the details panel planned for Phase 5 |
 | D26 (2026-12-08) | Table: no duplicates (same host + port + connect IP; host case-insensitive, trailing dot ignored; another connect IP is allowed), search, sorting by host, port, connect IP, days left | Owner feedback; UNIQUE constraint in the new schema |
+| D27 (2026-12-08) | `CHECK_INTERVAL_SECONDS` default `43200` (every 12 hours) | Expiry changes on a scale of days; manual Run covers urgent checks |
+| D28 (2026-12-08) | Phase 2 steps 2a–2g merge into the integration branch `feature/phase2-split`; it merges to `main` once, after 2g and the owner's check on the real host | Steps 2a–2f change nothing visible; one real-host check at the switch |
+| D29 (2026-12-08) | Basic target policy moves from Phase 4 into Phase 2 step 2c: ports `ALLOWED_PORTS` (443, 8443), loopback/link-local/multicast/reserved always denied, private ranges denied except `ALLOWED_PRIVATE_NETWORKS` (D23). DNS is resolved fresh on **every** check; the worker connects to the address it has just validated (no second lookup), so DNS changes are followed | Without it the worker would be an open SSRF proxy once it is the only component with network |
 | D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
 ## Open proposals
@@ -122,6 +125,11 @@ Done when: CI green on `main`; Dependabot opens PRs; failing lint/test/scan bloc
 
 ## Phase 2 — Privilege split: worker as the only writer
 
+Steps (D28), each with tests, merged into `feature/phase2-split`:
+2a `common` (config, DB connections, logging, version) · 2b migrations + `001_initial` ·
+2c checker + basic target policy (D29) · 2d worker loop, alerts, mailer · 2e request-file
+protocol · 2f new web · 2g Compose switch, remove `app/`, real-host check.
+
 - [ ] Package layout `src/ssl_monitor/{common,web,worker}`.
 - [ ] Migration runner + `schema_migrations`; backup (SQLite backup API) before applying
       pending migrations to a non-empty DB.
@@ -135,7 +143,7 @@ Done when: CI green on `main`; Dependabot opens PRs; failing lint/test/scan bloc
 - [ ] Port the legacy alert logic into the worker with D16 thresholds and D20 expired rule;
       the full state machine follows in Phase 6. Manual checks also evaluate alerts.
 - [ ] Worker loop (no APScheduler): request processing every second, scheduled checks every
-      `CHECK_INTERVAL_SECONDS`, SIGTERM → finish current check and exit, heartbeat file + DB row.
+      `CHECK_INTERVAL_SECONDS` (default 43200, D27), SIGTERM → finish current check and exit, heartbeat file + DB row.
 - [ ] Request-file protocol (architecture §5) with strict validation, TTL, queue limits, atomic
       writes; unit tests for every rejection case.
 - [ ] UI keeps D24 and D26 (friendly errors, version, UTC timestamp format, back-to-top,
@@ -185,7 +193,8 @@ Done when: `trivy config` clean (or exceptions with reason + expiry); isolation 
 - [ ] `X-Requested-By` header required on POST/DELETE; `403` otherwise.
 - [ ] Compose networks with fixed subnets outside `ALLOWED_PRIVATE_NETWORKS` (D23, Phase 3
       Compose); the worker refuses to start if they overlap.
-- [ ] Target policy in the worker (architecture §6), D11, D12 and D23; same checks repeated in web for fast
+- [ ] Target policy in the worker (architecture §6), D11, D12 and D23 — the worker side is built
+      in Phase 2 step 2c (D29); here: same checks repeated in web for fast
       feedback (worker stays authoritative); tests for denied ranges, mapped IPv6, DNS returning
       a private address, bad hostnames, ports.
 - [ ] A stored endpoint that violates the policy at check time is recorded as a failed check
