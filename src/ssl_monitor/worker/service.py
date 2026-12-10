@@ -45,9 +45,20 @@ class Worker:
 
     # -- checks ---------------------------------------------------------------------------
 
-    def check_endpoint(self, endpoint: store.Endpoint, trigger: str) -> int | None:
+    def check_endpoint(
+        self, endpoint: store.Endpoint, trigger: str, *, only_enabled: bool = False
+    ) -> int | None:
         """Check one endpoint and store the result. Returns the check id, or None when the
-        endpoint was deleted meanwhile."""
+        endpoint was deleted meanwhile (or disabled, with `only_enabled`)."""
+        if only_enabled:
+            # Re-read: the endpoint may have been disabled or deleted by a request handled
+            # earlier in this cycle; skip it before connecting.
+            with connect_rw(self.config.db_path) as conn:
+                fresh = store.get_endpoint(conn, endpoint.id)
+            if fresh is None or not fresh.enabled:
+                reason = "deleted" if fresh is None else "disabled"
+                log.info("event=check_skipped endpoint_id=%s reason=%s", endpoint.id, reason)
+                return None
         result = self.check(
             endpoint.host, endpoint.port, endpoint.connect_ip, self.policy, self.timeouts
         )
@@ -58,6 +69,9 @@ class Worker:
             current = store.get_endpoint(conn, endpoint.id)
             if current is None:
                 log.info("event=check_skipped endpoint_id=%s reason=deleted", endpoint.id)
+                return None
+            if only_enabled and not current.enabled:
+                log.info("event=check_skipped endpoint_id=%s reason=disabled", endpoint.id)
                 return None
             check_id = store.insert_check(conn, endpoint.id, checked_at, trigger, result)
             if current.enabled:  # disabled endpoints send no alerts (D38)
@@ -117,8 +131,16 @@ class Worker:
             log.info("event=alert_queued endpoint_id=%s kind=%s", endpoint.id, alert_kind)
         return check_id
 
-    def run_cycle(self, stop: threading.Event | None = None) -> int:
-        """Check every enabled endpoint once; stop between endpoints when asked."""
+    def run_cycle(
+        self,
+        stop: threading.Event | None = None,
+        between: Callable[[], object] | None = None,
+    ) -> int:
+        """Check every enabled endpoint once; stop between endpoints when asked.
+
+        `between` runs after each endpoint: the loop passes request processing, so UI requests
+        are answered during a long cycle (step 2e). A disabled or deleted endpoint is skipped.
+        """
         started = to_iso(utc_now())
         with connect_rw(self.config.db_path) as conn:
             endpoints = store.enabled_endpoints(conn)
@@ -129,8 +151,10 @@ class Worker:
             if stop is not None and stop.is_set():
                 log.info("event=cycle_interrupted checked=%s", checked)
                 break
-            self.check_endpoint(endpoint, "scheduled")
-            checked += 1
+            if self.check_endpoint(endpoint, "scheduled", only_enabled=True) is not None:
+                checked += 1
+            if between is not None:
+                between()
         with connect_rw(self.config.db_path) as conn:
             store.record_cycle(conn, started, to_iso(utc_now()), checked)
         log.info("event=cycle_finish checked=%s", checked)

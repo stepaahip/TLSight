@@ -1,0 +1,419 @@
+"""Worker request processing on a real DB and IPC directory, with fake checker and sender."""
+
+import json
+import logging
+import os
+import time
+from dataclasses import replace
+
+import pytest
+
+from ssl_monitor.common import ipc
+from ssl_monitor.common.clock import to_iso, utc_now
+from ssl_monitor.common.config import WorkerConfig
+from ssl_monitor.common.db import connect_ro
+from ssl_monitor.worker.migrate import migrate
+from ssl_monitor.worker.requests import MAX_SAN_ITEMS, RequestProcessor, summarize
+from ssl_monitor.worker.service import Worker
+from tests.unit.test_service import SMTP, FakeChecker, FakeSender, add, rows
+
+RID = "0f8fad5b-d9cb-469f-a165-70867728950e"
+
+
+@pytest.fixture
+def setup(tmp_path):
+    db = str(tmp_path / "app.db")
+    migrate(db)
+    config = WorkerConfig(db_path=db, ipc_dir=str(tmp_path / "ipc"), smtp=SMTP)
+    worker = Worker(config, check=FakeChecker(), send=FakeSender())
+    return RequestProcessor(worker), db, tmp_path / "ipc"
+
+
+def call(processor, action, params=None):
+    config = processor.config
+    request_id = ipc.submit(config.ipc_dir, action, params or {}, now=utc_now(), max_pending=100)
+    processor.process()
+    result = ipc.take_result(config.ipc_dir, request_id)
+    assert result is not None
+    return result
+
+
+def write_raw(ipc_dir, name, data):
+    path = ipc.requests_dir(ipc_dir) / name
+    path.write_bytes(data)
+    return path
+
+
+def raw_request(**over):
+    obj = {
+        "v": 1,
+        "id": RID,
+        "action": "check_endpoint",
+        "created_at": to_iso(utc_now()),
+        "params": {"endpoint_id": 1},
+    }
+    obj.update(over)
+    return json.dumps(obj).encode()
+
+
+# -- actions ---------------------------------------------------------------------------------
+
+
+def test_add_endpoint_stores_and_checks_at_once(setup):
+    processor, db, _ = setup
+
+    result = call(processor, "add_endpoint", {"host": "Example.TEST.", "port": 443})
+
+    assert result["status"] == "ok"
+    assert result["error"] is None
+    endpoint_id, check_id = result["data"]["endpoint_id"], result["data"]["check_id"]
+    assert rows(db, "SELECT id, host, port, connect_ip, enabled FROM endpoints") == [
+        (endpoint_id, "example.test", 443, None, 1)
+    ]
+    assert rows(db, "SELECT id, trigger FROM checks") == [(check_id, "manual")]
+
+
+def test_add_duplicate_returns_existing_id(setup):
+    processor, db, _ = setup
+    first = call(processor, "add_endpoint", {"host": "a.test", "port": 443})
+
+    again = call(processor, "add_endpoint", {"host": "A.test.", "port": 443})
+
+    assert again["status"] == "exists"
+    assert again["data"] == {"endpoint_id": first["data"]["endpoint_id"]}
+    assert rows(db, "SELECT count(*) FROM endpoints") == [(1,)]
+    # Same host with a different connect IP is a different endpoint (D26).
+    other = call(
+        processor, "add_endpoint", {"host": "a.test", "port": 443, "connect_ip": "8.8.8.8"}
+    )
+    assert other["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    ("params", "reason"),
+    [
+        ({"host": "a.test", "port": 22}, "port 22 is not allowed"),
+        ({"host": "bad_host", "port": 443}, "not a valid hostname"),
+        ({"host": "127.0.0.1", "port": 443}, "host 127.0.0.1 is loopback"),
+        ({"host": "a.test", "port": 443, "connect_ip": "10.0.0.1"}, "connect_ip 10.0.0.1 is"),
+        ({"host": "a.test", "port": 443, "connect_ip": "not-ip"}, "not an IP address"),
+        ({"host": "a.test", "port": 443, "connect_ip": "::ffff:127.0.0.1"}, "loopback"),
+    ],
+)
+def test_add_denied_by_policy(setup, params, reason):
+    processor, db, _ = setup
+
+    result = call(processor, "add_endpoint", params)
+
+    assert result["status"] == "denied"
+    assert reason in result["error"]
+    assert rows(db, "SELECT count(*) FROM endpoints") == [(0,)]
+    assert processor.worker.check.calls == []
+
+
+def test_allowed_private_network(setup):
+    import ipaddress
+
+    processor, db, _ = setup
+    processor.worker.policy = replace(
+        processor.worker.policy,
+        allowed_private_networks=(ipaddress.ip_network("10.29.0.0/16"),),
+    )
+
+    result = call(
+        processor, "add_endpoint", {"host": "a.test", "port": 443, "connect_ip": "10.29.1.5"}
+    )
+
+    assert result["status"] == "ok"
+    assert rows(db, "SELECT connect_ip FROM endpoints") == [("10.29.1.5",)]
+
+
+def test_update_enabled(setup):
+    processor, db, _ = setup
+    endpoint_id = add(db, "a.test")
+
+    result = call(processor, "update_endpoint", {"endpoint_id": endpoint_id, "enabled": False})
+
+    assert result["status"] == "ok"
+    assert rows(db, "SELECT enabled FROM endpoints") == [(0,)]
+    call(processor, "update_endpoint", {"endpoint_id": endpoint_id, "enabled": True})
+    assert rows(db, "SELECT enabled FROM endpoints") == [(1,)]
+
+
+def test_delete_cascades(setup):
+    processor, db, _ = setup
+    endpoint_id = add(db, "a.test")
+    processor.worker.check.days = 10
+    processor.worker.run_cycle()
+    assert rows(db, "SELECT count(*) FROM alerts_sent") == [(1,)]
+
+    result = call(processor, "delete_endpoint", {"endpoint_id": endpoint_id})
+
+    assert result["status"] == "ok"
+    for table in ("endpoints", "checks", "alert_state", "alerts_sent"):
+        assert rows(db, f"SELECT count(*) FROM {table}") == [(0,)]  # noqa: S608 - constant table names in a test
+
+
+@pytest.mark.parametrize(
+    ("action", "params"),
+    [
+        ("update_endpoint", {"endpoint_id": 99, "enabled": False}),
+        ("delete_endpoint", {"endpoint_id": 99}),
+        ("check_endpoint", {"endpoint_id": 99}),
+    ],
+)
+def test_not_found(setup, action, params):
+    processor, _, _ = setup
+
+    result = call(processor, action, params)
+
+    assert result["status"] == "not_found"
+    assert result["error"] == "endpoint 99 not found"
+
+
+def test_check_endpoint(setup):
+    processor, db, _ = setup
+    endpoint_id = add(db, "a.test")
+
+    result = call(processor, "check_endpoint", {"endpoint_id": endpoint_id})
+
+    assert result["status"] == "ok"
+    assert rows(db, "SELECT id, trigger FROM checks") == [(result["data"]["check_id"], "manual")]
+
+
+def test_adhoc_check_is_not_stored(setup):
+    processor, db, _ = setup
+
+    result = call(processor, "adhoc_check", {"host": "B.test", "port": 8443})
+
+    data = result["data"]
+    assert result["status"] == "ok"
+    assert (data["host"], data["port"], data["connect_ip"], data["ok"]) == (
+        "b.test",
+        8443,
+        None,
+        True,
+    )
+    assert data["days_left"] == 90
+    assert data["not_after_utc"].endswith("Z")
+    assert rows(db, "SELECT count(*) FROM checks") == [(0,)]
+    assert rows(db, "SELECT count(*) FROM endpoints") == [(0,)]
+
+
+def test_adhoc_check_failure_and_denial(setup):
+    processor, _, _ = setup
+    processor.worker.check.fail = True
+
+    failed = call(processor, "adhoc_check", {"host": "b.test", "port": 443})
+    denied = call(processor, "adhoc_check", {"host": "b.test", "port": 25})
+
+    assert failed["status"] == "ok"
+    assert (failed["data"]["ok"], failed["data"]["error"]) == (False, "Connection timed out")
+    assert failed["data"]["days_left"] is None
+    assert denied["status"] == "denied"
+
+
+def test_summary_fits_in_a_result_file():
+    from datetime import timedelta
+
+    from ssl_monitor.worker.checker import CheckResult
+    from ssl_monitor.worker.x509 import parse_leaf
+    from tests.conftest import make_cert
+
+    now = utc_now()
+    sans = tuple(f"host{i}.{'x' * 50}.test" for i in range(200))
+    leaf = parse_leaf(
+        make_cert(cn="c" * 60, san_dns=sans, not_before=now, not_after=now + timedelta(days=5))
+    )
+    summary = summarize(CheckResult(True, None, "192.0.2.1", 3, leaf))
+
+    assert len(summary["san_dns"]) == MAX_SAN_ITEMS
+    assert summary["san_dns_count"] == 200
+    encoded = json.dumps({"data": summary, "error": "e" * 256})
+    assert len(encoded) < ipc.MAX_FILE_BYTES
+
+
+def test_send_test_email(setup):
+    processor, _, _ = setup
+
+    ok = call(processor, "send_test_email")
+    processor.worker.send.error = "SMTP authentication failed (535)"
+    failed = call(processor, "send_test_email")
+
+    assert ok["status"] == "ok"
+    assert ok["data"] == {"recipients": ["a@example.test"]}
+    assert processor.worker.send.sent == ["[SSL] Test email"]
+    assert (failed["status"], failed["error"]) == ("error", "SMTP authentication failed (535)")
+
+
+def test_internal_error_becomes_error_result(setup, caplog):
+    processor, db, _ = setup
+    endpoint_id = add(db, "a.test")
+
+    def boom(*_args):
+        raise RuntimeError("bug")
+
+    processor.worker.check = boom
+    with caplog.at_level(logging.ERROR):
+        result = call(processor, "check_endpoint", {"endpoint_id": endpoint_id})
+
+    assert (result["status"], result["error"]) == ("error", "internal error, see the worker log")
+    assert "event=request_failed" in caplog.text
+
+
+# -- rejections and housekeeping -------------------------------------------------------------
+
+
+def test_invalid_request_gets_rejected_result(setup, caplog):
+    processor, _, ipc_dir = setup
+    write_raw(ipc_dir, f"{RID}.json", raw_request(params={"endpoint_id": True}))
+
+    with caplog.at_level(logging.WARNING):
+        assert processor.process() == 1
+
+    result = ipc.take_result(ipc_dir, RID)
+    assert (result["status"], result["action"]) == ("rejected", None)
+    assert "positive integer" in result["error"]
+    assert list(ipc.requests_dir(ipc_dir).iterdir()) == []
+    assert "event=request_rejected" in caplog.text
+
+
+def test_expired_request_is_rejected(setup):
+    processor, _, ipc_dir = setup
+    old = to_iso(utc_now().replace(year=2020))
+    write_raw(ipc_dir, f"{RID}.json", raw_request(created_at=old))
+
+    processor.process()
+
+    assert ipc.take_result(ipc_dir, RID)["error"] == "request expired"
+
+
+def test_oversized_request_is_rejected(setup):
+    processor, _, ipc_dir = setup
+    write_raw(ipc_dir, f"{RID}.json", b" " * 5000)
+
+    processor.process()
+
+    assert "larger than" in ipc.take_result(ipc_dir, RID)["error"]
+    assert list(ipc.requests_dir(ipc_dir).iterdir()) == []
+
+
+def test_symlink_request_is_rejected_and_target_untouched(setup, tmp_path):
+    processor, _, ipc_dir = setup
+    target = tmp_path / "outside.json"
+    target.write_bytes(raw_request())
+    (ipc.requests_dir(ipc_dir) / f"{RID}.json").symlink_to(target)
+
+    processor.process()
+
+    assert ipc.take_result(ipc_dir, RID)["status"] == "rejected"
+    assert target.exists()
+    assert list(ipc.requests_dir(ipc_dir).iterdir()) == []
+
+
+def test_bad_names_are_dropped_without_result(setup):
+    processor, _, ipc_dir = setup
+    write_raw(ipc_dir, "not-a-uuid.json", raw_request())
+    write_raw(ipc_dir, "notes.txt", b"x")
+    (ipc.requests_dir(ipc_dir) / "sub").mkdir()
+
+    processor.process()
+
+    assert list(ipc.requests_dir(ipc_dir).iterdir()) == []
+    assert list(ipc.results_dir(ipc_dir).iterdir()) == []
+
+
+def test_tmp_files_ignored_until_stale(setup):
+    processor, _, ipc_dir = setup
+    tmp = write_raw(ipc_dir, f"{RID}.json.tmp", raw_request())
+
+    assert processor.process() == 0
+    assert tmp.exists()
+
+    old = time.time() - processor.config.request_ttl_seconds - 1
+    os.utime(tmp, (old, old))
+    processor.process()
+    assert not tmp.exists()
+
+
+def test_stale_results_are_deleted(setup):
+    processor, _, ipc_dir = setup
+    ipc.write_result(ipc_dir, RID, None, "ok", now=utc_now())
+    path = ipc.results_dir(ipc_dir) / f"{RID}.json"
+
+    processor.process()
+    assert path.exists()
+
+    old = time.time() - processor.config.result_ttl_seconds - 1
+    os.utime(path, (old, old))
+    processor.process()
+    assert not path.exists()
+
+
+def test_queue_limit_drops_newest_extra_files(setup):
+    processor, db, ipc_dir = setup
+    processor.config = replace(processor.config, max_pending_requests=2)
+    add(db, "a.test")
+    ids = []
+    for i in range(3):
+        request_id = ipc.submit(
+            ipc_dir, "check_endpoint", {"endpoint_id": 1}, now=utc_now(), max_pending=10
+        )
+        stamp = time.time() - 10 + i
+        os.utime(ipc.requests_dir(ipc_dir) / f"{request_id}.json", (stamp, stamp))
+        ids.append(request_id)
+
+    assert processor.process() == 2
+
+    statuses = [ipc.take_result(ipc_dir, i)["status"] for i in ids]
+    assert statuses == ["ok", "ok", "rejected"]
+    assert rows(db, "SELECT count(*) FROM checks") == [(2,)]
+
+
+def test_stop_leaves_requests_queued(setup):
+    processor, _, ipc_dir = setup
+    ipc.submit(ipc_dir, "send_test_email", {}, now=utc_now(), max_pending=10)
+    processor.stop.set()
+
+    assert processor.process() == 0
+    assert len(list(ipc.requests_dir(ipc_dir).glob("*.json"))) == 1
+
+
+def test_dirs_created_private(setup):
+    _, _, ipc_dir = setup
+    for name in ("requests", "results"):
+        assert oct((ipc_dir / name).stat().st_mode & 0o777) == oct(ipc.DIR_MODE)
+
+
+def test_requests_answered_between_endpoints_of_a_cycle(setup):
+    processor, db, ipc_dir = setup
+    add(db, "a.test")
+    add(db, "b.test")
+    request_id = ipc.submit(ipc_dir, "send_test_email", {}, now=utc_now(), max_pending=10)
+    seen = []
+
+    def between():
+        seen.append(list(processor.worker.check.calls))
+        processor.process()
+
+    processor.worker.run_cycle(between=between)
+
+    assert seen[0] == ["a.test"]  # answered after the first endpoint, before the second
+    assert ipc.take_result(ipc_dir, request_id)["status"] == "ok"
+    assert processor.worker.send.sent == ["[SSL] Test email"]
+
+
+def test_endpoint_disabled_during_cycle_is_skipped(setup):
+    processor, db, _ = setup
+    add(db, "a.test")
+    second = add(db, "b.test")
+
+    def between():
+        call(processor, "update_endpoint", {"endpoint_id": second, "enabled": False})
+
+    checked = processor.worker.run_cycle(between=between)
+
+    assert checked == 1
+    assert processor.worker.check.calls == ["a.test"]  # skipped before connecting
+    with connect_ro(db) as conn:
+        assert conn.execute("SELECT count(*) FROM checks").fetchone()[0] == 1

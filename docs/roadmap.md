@@ -115,16 +115,19 @@ the real host. **All verified except the local cleanup item.**
 - [x] First unit tests: X.509 parsing (`src/ssl_monitor/worker/x509.py`) on certificates
       generated in fixtures (RSA, EC issued by a CA, Ed25519, expired, self-signed, no SAN,
       bad input) — no internet. Verified: 13 tests pass, coverage of the module 87 %.
-- [~] `.github/workflows/ci.yml`: `permissions: contents: read`; ruff → pytest with coverage
+- [x] `.github/workflows/ci.yml`: `permissions: contents: read`; ruff → pytest with coverage
       (job summary) → gitleaks → `trivy config` → Trivy image scan from `docker save` tarball
       (SARIF artifact + table in the summary); `concurrency` cancel; triggers: push on `main`,
       `pull_request`, weekly `schedule`, `workflow_call`. Actions pinned by SHA with version
       comments; Trivy and gitleaks images by digest; `.trivyignore` DS-0002 (root, legacy
       Dockerfile) until 2027-03-31. Verified locally: actionlint clean, every step's command
-      run locally and green (image: 0 HIGH/CRITICAL). Pending: first run on GitHub.
-- [~] `.github/dependabot.yml`: weekly pip, docker, docker-compose, github-actions; minor+patch
-      grouped; majors separate; Python held at 3.14. Pending: first Dependabot run on GitHub.
-- [~] gitleaks job in CI (full history). Verified locally: no leaks. Pending: GitHub run.
+      run locally and green (image: 0 HIGH/CRITICAL). Verified on GitHub: CI run #2 on `main`
+      (merge `f686e8c`, 2026-12-07) green (owner's Actions screenshot, 2026-12-09).
+- [x] `.github/dependabot.yml`: weekly pip, docker, docker-compose, github-actions; minor+patch
+      grouped; majors separate; Python held at 3.14. Verified on GitHub: update jobs for all
+      four ecosystems succeed (2026-12-07 and 2026-12-08). Whether they open PRs is seen when
+      an update is available.
+- [x] gitleaks job in CI (full history). Verified locally and in CI run #2 on GitHub: no leaks.
 - [x] GitHub plan: Free, private repo → no rulesets/branch protection, no Code scanning (D22);
       exception in CLAUDE.md; SARIF as an artifact, Trivy table in the job summary.
 - [x] `docs/development.md`.
@@ -183,12 +186,26 @@ protocol · 2f new web · 2g Compose switch, remove `app/`, real-host check.
       `service`/`store` 100 %, `alerts` 99 %, `main` 88 %; smoke run of
       `python -m ssl_monitor.worker` in `python:3.14-slim`: migration applied, cycle finished,
       SIGTERM → exit 0, `worker.log` mode 0640.
-- [ ] Request-file protocol (architecture §5) with strict validation, TTL, queue limits, atomic
-      writes; unit tests for every rejection case.
+- [x] 2e: request-file protocol (architecture §5). `common/ipc.py` (shared by web and worker,
+      no network code): atomic writes (`O_EXCL`, fsync, rename, mode 0640), reads without
+      following links and only regular files ≤ 4 KiB, strict shape validation (UUID4 id equal
+      to the file name, action allow list, no unknown or duplicate keys, ints not bools, real
+      bools, TTL and future skew 5 s), `submit` with the queue limit, `take_result` that never
+      builds a path from an invalid id. `worker/requests.py`: oldest first, at most
+      `MAX_PENDING_REQUESTS` per pass (extra → `rejected`), request deleted before it runs,
+      target policy without DNS on add (`targets.validate_static`), results
+      `ok/exists/not_found/denied/error/rejected` with safe texts, stale results and `.tmp`
+      removed. Requests are also handled between endpoints of a cycle; an endpoint disabled or
+      deleted meanwhile is skipped before connecting. A new endpoint is checked at once; the
+      test email goes only to `ALERT_TO` (owner decisions, 2026-12-09). Verified: 298 tests
+      pass (every rejection case, symlink/FIFO/oversized files, queue limit, each action on a
+      temp DB), coverage `ipc` 98 %, `requests` 96 %; smoke run of the worker process with
+      requests submitted from a second process (not_found, denied port and private
+      `connect_ip`, SMTP not configured, bad file name dropped), SIGTERM → exit 0.
 - [ ] UI keeps D24 and D26 (friendly errors, version, UTC timestamp format, back-to-top,
       duplicate message with the existing row highlighted, search, sorting).
-- [ ] `add_endpoint` request: duplicate → result `exists` with the existing id (worker side,
-      the constraint is authoritative).
+- [x] `add_endpoint` request: duplicate → result `exists` with the existing id (worker side,
+      unique index authoritative). Verified: test with case and trailing-dot variants.
 - [ ] Web: DB opened `file:/data/app.db?mode=ro`; add/delete/enable/run/ad hoc check/test email
       become requests; `202` + polling; UI shows pending state.
 - [ ] Integration test: web reads while worker writes; read-only mount works with `DELETE`
@@ -197,7 +214,8 @@ protocol · 2f new web · 2g Compose switch, remove `app/`, real-host check.
       the worker (2d). Pending: remove Fernet and `FERNET_KEY` with `app/` (2g).
 - [ ] Rename `SCHED_INTERVAL_SECONDS` → `CHECK_INTERVAL_SECONDS` (no compatibility: no
       deployments to keep); drop the unused `ENABLE_SCHEDULER`.
-- [ ] Hard delete via cascade; test that no dependent rows remain.
+- [x] Hard delete via cascade; test that no dependent rows remain (`checks`, `alert_state`,
+      `alerts_sent`). Verified: `test_delete_cascades`.
 - [~] `docs/configuration.md` (written in 2a), `.env.example` (at the switch, 2g).
 
 Done when: all legacy features work through the new path; web has no code path that writes the

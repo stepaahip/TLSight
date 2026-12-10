@@ -2,7 +2,8 @@
 
 Startup: config → logging → first log line and warnings → migrations → worker_status.
 Loop (no APScheduler, architecture §3): every second touch the heartbeat file and process
-request files (step 2e); every CHECK_INTERVAL_SECONDS run a check cycle; retry pending alerts.
+request files (also between endpoints of a cycle); every CHECK_INTERVAL_SECONDS run a check
+cycle; retry pending alerts.
 SIGTERM/SIGINT: the current check finishes, then the process exits.
 """
 
@@ -23,6 +24,7 @@ from ssl_monitor.common.logs import LogSetupError, log_startup, setup_logging
 from ssl_monitor.common.version import build_info
 from ssl_monitor.worker import store
 from ssl_monitor.worker.migrate import MigrationError, migrate
+from ssl_monitor.worker.requests import RequestProcessor
 from ssl_monitor.worker.service import Worker
 
 log = logging.getLogger("ssl_monitor.worker")
@@ -41,7 +43,7 @@ class Loop:
         stop: threading.Event | None = None,
         clock: Callable[[], float] = time.monotonic,
         heartbeat_file: Path = HEARTBEAT_FILE,
-        process_requests: Callable[[], None] | None = None,
+        process_requests: Callable[[], object] | None = None,
     ) -> None:
         self.worker = worker
         self.stop = stop or threading.Event()
@@ -63,7 +65,7 @@ class Loop:
             self.next_db_heartbeat = now + DB_HEARTBEAT_SECONDS
         self.process_requests()
         if now >= self.next_cycle:
-            self.worker.run_cycle(self.stop)
+            self.worker.run_cycle(self.stop, between=self.process_requests)
             self.next_cycle = self.clock() + self.worker.config.check_interval_seconds
             self.next_alert_retry = self.clock() + ALERT_RETRY_SECONDS
         elif now >= self.next_alert_retry:
@@ -116,6 +118,12 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
 
-    Loop(Worker(config), stop=stop).run()
+    worker = Worker(config)
+    try:
+        processor = RequestProcessor(worker, stop=stop)
+    except OSError as exc:
+        log.error("event=ipc_unavailable dir=%s error=%r", config.ipc_dir, exc.strerror)
+        return 1
+    Loop(worker, stop=stop, process_requests=processor.process).run()
     log.info("event=stop component=worker")
     return 0

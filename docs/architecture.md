@@ -112,8 +112,33 @@ Worker validation (everything else is rejected and logged):
 - `created_at` not older than `REQUEST_TTL_SECONDS` (default 60) and not in the future;
 - at most `MAX_PENDING_REQUESTS` (default 20) files processed; extra files are deleted and logged.
 
+- files are opened without following links and must be regular files; the request file is
+  deleted before the action runs (a request that crashes the worker is not retried);
+- `host`, `port`, `connect_ip` of `add_endpoint`/`adhoc_check` pass the policy without DNS
+  (syntax, allowed port, IP literals); DNS is checked on every check (§6);
+- requests are taken oldest first, also between endpoints of a running cycle, so the UI does
+  not wait for a long cycle; an endpoint disabled or deleted meanwhile is skipped.
+
+Result:
+
+```json
+{"v": 1, "id": "<uuid4>", "action": "add_endpoint", "status": "ok",
+ "finished_at": "2026-12-06T12:00:01Z", "data": {"endpoint_id": 4, "check_id": 17},
+ "error": null}
+```
+
+`status`: `ok`; `exists` (duplicate endpoint, `data.endpoint_id` is the existing one, D26);
+`not_found`; `denied` (target policy, `error` has the reason); `error` (SMTP failure or an
+internal error, safe text); `rejected` (invalid request; written whenever the file name is a
+valid id, so the UI does not wait for its timeout; `action` is then `null`). A new endpoint is
+checked at once (`data.check_id`). The test email goes only to `ALERT_TO`; the UI cannot name
+a recipient. Result files are capped at 4 KiB too: long certificate fields are shortened and
+an ad hoc check returns at most 10 SAN names plus their count.
+
 Results are deleted by web after it serves them, and by the worker after `RESULT_TTL_SECONDS`
-(default 120). Web limits pending requests too and answers `429` when the queue is full.
+(default 120); `.tmp` files older than `REQUEST_TTL_SECONDS` are removed. Web limits pending
+requests too and answers `429` when the queue is full. Both directories are created by the
+worker with mode 0750 (web and worker run as the same UID 10001).
 
 API flow: `POST /api/...` → `202 {"request_id": ...}` → UI polls `GET /api/requests/<id>` until
 the result arrives or times out.

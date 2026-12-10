@@ -1,0 +1,307 @@
+"""Request-file protocol between web and worker (architecture §5).
+
+Web writes `requests/<id>.json` and reads `results/<id>.json`; the worker does the opposite.
+Files are written atomically (`.tmp`, fsync, rename) and readers ignore `*.tmp`.
+
+This module is imported by web, so it holds no network, TLS or SMTP code. It checks the
+*shape* of a request (keys, types, sizes, TTL); the worker applies the target policy on top.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import re
+import stat
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from ssl_monitor.common.clock import from_iso, to_iso
+
+PROTOCOL_VERSION = 1
+MAX_FILE_BYTES = 4096
+FUTURE_SKEW_SECONDS = 5  # web and worker share the host clock; allow rounding only
+UUID4_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+FILE_MODE = 0o640
+DIR_MODE = 0o750
+
+REQUEST_KEYS = frozenset({"v", "id", "action", "created_at", "params"})
+RESULT_KEYS = frozenset({"v", "id", "action", "status", "finished_at", "data", "error"})
+
+# Statuses in a result: ok; exists (add_endpoint duplicate, data has its id); not_found;
+# denied (target policy, error has the reason); error (check/SMTP failure, safe text);
+# rejected (the request itself was invalid).
+STATUSES = frozenset({"ok", "exists", "not_found", "denied", "error", "rejected"})
+
+MAX_HOST_CHARS = 255  # normalized hosts are at most 253; the worker checks the syntax
+MAX_IP_CHARS = 45  # longest textual IPv6 (with an embedded IPv4)
+
+
+@dataclass(frozen=True, slots=True)
+class _Param:
+    kind: str  # "endpoint_id" | "port" | "bool" | "host" | "ip"
+    required: bool = True
+
+
+_TARGET = {"host": _Param("host"), "port": _Param("port"), "connect_ip": _Param("ip", False)}
+ACTIONS: dict[str, dict[str, _Param]] = {
+    "add_endpoint": _TARGET,
+    "update_endpoint": {"endpoint_id": _Param("endpoint_id"), "enabled": _Param("bool")},
+    "delete_endpoint": {"endpoint_id": _Param("endpoint_id")},
+    "check_endpoint": {"endpoint_id": _Param("endpoint_id")},
+    "adhoc_check": _TARGET,
+    "send_test_email": {},
+}
+
+
+class RequestRejected(Exception):
+    """The request is invalid; the reason is safe to log and to return."""
+
+
+class QueueFull(Exception):
+    """Web side: too many pending requests (answer 429)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Request:
+    id: str
+    action: str
+    created_at: datetime
+    params: dict[str, Any]
+
+
+def requests_dir(ipc_dir: str | Path) -> Path:
+    return Path(ipc_dir) / "requests"
+
+
+def results_dir(ipc_dir: str | Path) -> Path:
+    return Path(ipc_dir) / "results"
+
+
+def ensure_dirs(ipc_dir: str | Path) -> None:
+    for directory in (requests_dir(ipc_dir), results_dir(ipc_dir)):
+        directory.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
+
+
+def is_request_id(value: object) -> bool:
+    return isinstance(value, str) and UUID4_RE.fullmatch(value) is not None
+
+
+# -- files ---------------------------------------------------------------------------------
+
+
+def write_json_atomic(directory: Path, file_id: str, obj: dict[str, Any]) -> Path:
+    """Write `<directory>/<file_id>.json` atomically. `file_id` must be a UUID4."""
+    if not is_request_id(file_id):
+        raise ValueError("file id is not a UUID4")
+    data = json.dumps(obj, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+    if len(data) > MAX_FILE_BYTES:
+        raise ValueError(f"message is larger than {MAX_FILE_BYTES} bytes")
+    final = directory / f"{file_id}.json"
+    tmp = directory / f"{file_id}.json.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, FILE_MODE)
+    try:
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, final)
+    return final
+
+
+def read_limited(path: Path) -> bytes:
+    """Read a regular file of at most MAX_FILE_BYTES without following links."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as exc:
+        raise RequestRejected(f"cannot open file: {exc.strerror}") from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise RequestRejected("not a regular file")
+        if info.st_size > MAX_FILE_BYTES:
+            raise RequestRejected(f"file is larger than {MAX_FILE_BYTES} bytes")
+        data = os.read(fd, MAX_FILE_BYTES + 1)
+    finally:
+        os.close(fd)
+    if len(data) > MAX_FILE_BYTES:
+        raise RequestRejected(f"file is larger than {MAX_FILE_BYTES} bytes")
+    return data
+
+
+def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise RequestRejected(f"duplicate key {key!r}")
+        result[key] = value
+    return result
+
+
+def _no_constants(name: str) -> None:
+    raise RequestRejected(f"invalid JSON constant {name}")
+
+
+def parse_json_object(data: bytes) -> dict[str, Any]:
+    try:
+        obj = json.loads(
+            data.decode("utf-8"),
+            object_pairs_hook=_no_duplicates,
+            parse_constant=_no_constants,
+        )
+    except UnicodeDecodeError, ValueError:
+        raise RequestRejected("not valid UTF-8 JSON") from None
+    if not isinstance(obj, dict):
+        raise RequestRejected("not a JSON object")
+    return obj
+
+
+# -- requests ------------------------------------------------------------------------------
+
+
+def _check_param(name: str, spec: _Param, value: Any) -> Any:
+    match spec.kind:
+        case "endpoint_id":
+            if type(value) is not int or value < 1 or value > 2**63 - 1:
+                raise RequestRejected(f"{name} must be a positive integer")
+        case "port":
+            if type(value) is not int or not 1 <= value <= 65535:
+                raise RequestRejected(f"{name} must be an integer 1-65535")
+        case "bool":
+            if type(value) is not bool:
+                raise RequestRejected(f"{name} must be true or false")
+        case "host":
+            if type(value) is not str or not value or len(value) > MAX_HOST_CHARS:
+                raise RequestRejected(f"{name} must be a non-empty string up to 255 characters")
+        case "ip":
+            if value is None:
+                return None
+            if type(value) is not str or not value or len(value) > MAX_IP_CHARS:
+                raise RequestRejected(f"{name} must be null or an IP address string")
+    return value
+
+
+def validate_params(action: str, params: object) -> dict[str, Any]:
+    if action not in ACTIONS:
+        raise RequestRejected("unknown action")
+    if not isinstance(params, dict):
+        raise RequestRejected("params must be an object")
+    spec = ACTIONS[action]
+    unknown = sorted(set(params) - set(spec))
+    if unknown:
+        raise RequestRejected(f"unknown params: {', '.join(unknown)}")
+    checked: dict[str, Any] = {}
+    for name, param in spec.items():
+        if name not in params:
+            if param.required:
+                raise RequestRejected(f"missing param {name}")
+            checked[name] = None
+            continue
+        checked[name] = _check_param(name, param, params[name])
+    return checked
+
+
+def validate_request(data: bytes, file_id: str, *, now: datetime, ttl_seconds: int) -> Request:
+    """Validate a request file's bytes. Raises RequestRejected with a safe reason."""
+    obj = parse_json_object(data)
+    unknown = sorted(set(obj) - REQUEST_KEYS)
+    if unknown:
+        raise RequestRejected(f"unknown keys: {', '.join(unknown)}")
+    missing = sorted(REQUEST_KEYS - set(obj))
+    if missing:
+        raise RequestRejected(f"missing keys: {', '.join(missing)}")
+    if type(obj["v"]) is not int or obj["v"] != PROTOCOL_VERSION:
+        raise RequestRejected("unsupported protocol version")
+    if not is_request_id(obj["id"]) or obj["id"] != file_id:
+        raise RequestRejected("id is not a UUID4 or does not match the file name")
+    action = obj["action"]
+    if not isinstance(action, str) or action not in ACTIONS:
+        raise RequestRejected("unknown action")
+    try:
+        created_at = from_iso(obj["created_at"]) if isinstance(obj["created_at"], str) else None
+    except ValueError:
+        created_at = None
+    if created_at is None:
+        raise RequestRejected("created_at is not a UTC timestamp YYYY-MM-DDTHH:MM:SSZ")
+    if created_at > now + timedelta(seconds=FUTURE_SKEW_SECONDS):
+        raise RequestRejected("created_at is in the future")
+    if created_at < now - timedelta(seconds=ttl_seconds):
+        raise RequestRejected("request expired")
+    params = validate_params(action, obj["params"])
+    return Request(obj["id"], action, created_at, params)
+
+
+def pending_count(ipc_dir: str | Path) -> int:
+    return sum(1 for _ in requests_dir(ipc_dir).glob("*.json"))
+
+
+def submit(
+    ipc_dir: str | Path, action: str, params: dict[str, Any], *, now: datetime, max_pending: int
+) -> str:
+    """Web side: validate the shape and write a request file. Returns the request id."""
+    checked = validate_params(action, params)
+    if pending_count(ipc_dir) >= max_pending:
+        raise QueueFull("too many pending requests")
+    request_id = str(uuid.uuid4())
+    payload = {
+        "v": PROTOCOL_VERSION,
+        "id": request_id,
+        "action": action,
+        "created_at": to_iso(now),
+        "params": {k: v for k, v in checked.items() if v is not None},
+    }
+    write_json_atomic(requests_dir(ipc_dir), request_id, payload)
+    return request_id
+
+
+# -- results -------------------------------------------------------------------------------
+
+
+def write_result(
+    ipc_dir: str | Path,
+    request_id: str,
+    action: str | None,
+    status: str,
+    *,
+    now: datetime,
+    data: dict[str, Any] | None = None,
+    error: str | None = None,
+) -> None:
+    """Worker side."""
+    if status not in STATUSES:
+        raise ValueError(f"unknown status {status!r}")
+    payload = {
+        "v": PROTOCOL_VERSION,
+        "id": request_id,
+        "action": action,
+        "status": status,
+        "finished_at": to_iso(now),
+        "data": data or {},
+        "error": error,
+    }
+    write_json_atomic(results_dir(ipc_dir), request_id, payload)
+
+
+def take_result(ipc_dir: str | Path, request_id: str) -> dict[str, Any] | None:
+    """Web side: read and delete a result. None while it is not there yet.
+
+    Raises ValueError for an id that is not a UUID4 (never builds a path from it) and
+    RequestRejected for a malformed result file.
+    """
+    if not is_request_id(request_id):
+        raise ValueError("request id is not a UUID4")
+    path = results_dir(ipc_dir) / f"{request_id}.json"
+    if not path.exists():
+        return None
+    try:
+        obj = parse_json_object(read_limited(path))
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            path.unlink()
+    if set(obj) != RESULT_KEYS or obj["id"] != request_id or obj["status"] not in STATUSES:
+        raise RequestRejected("malformed result file")
+    return obj

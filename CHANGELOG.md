@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reset on renewal), English plain-text emails, SMTP password from a secret file, bounded
   retries; scheduled cycle every 12 hours (`CHECK_INTERVAL_SECONDS`), heartbeat, graceful
   stop. Run with `python -m ssl_monitor.worker`.
+- Request files between web and worker (step 2e, not used by the running app yet):
+  add, enable/disable, delete, check, ad hoc check and test email requests with strict
+  validation; a new endpoint is checked at once; requests are answered during a running
+  cycle.
 - `scripts/dev.sh`: lint and tests in a throwaway Python 3.14 container.
 - Tooling: `pyproject.toml` (ruff with bandit rules, pytest, coverage),
   `requirements/{web,worker,dev}.in` with hashed lock files.

@@ -186,3 +186,50 @@ def record_cycle(
         " last_cycle_checked = ?, heartbeat_at = ? WHERE id = 1",
         (started, finished, checked, finished or started),
     )
+
+
+# -- endpoints (request files, step 2e) ---------------------------------------------------
+
+
+def find_endpoint(
+    conn: sqlite3.Connection, host: str, port: int, connect_ip: str | None
+) -> int | None:
+    row = conn.execute(
+        "SELECT id FROM endpoints WHERE host = ? AND port = ? AND ifnull(connect_ip, '') = ?",
+        (host, port, connect_ip or ""),
+    ).fetchone()
+    return int(row["id"]) if row else None
+
+
+def insert_endpoint(
+    conn: sqlite3.Connection, host: str, port: int, connect_ip: str | None, now: str
+) -> tuple[int, bool]:
+    """Insert an endpoint. Returns (id, created); a duplicate returns the existing id (D26).
+
+    The unique index is authoritative; the lookup first only avoids an IntegrityError.
+    """
+    existing = find_endpoint(conn, host, port, connect_ip)
+    if existing is not None:
+        return existing, False
+    cur = conn.execute(
+        "INSERT INTO endpoints (host, port, connect_ip, enabled, created_at, updated_at)"
+        " VALUES (?, ?, ?, 1, ?, ?)",
+        (host, port, connect_ip, now, now),
+    )
+    return int(cur.lastrowid), True
+
+
+def set_endpoint_enabled(
+    conn: sqlite3.Connection, endpoint_id: int, enabled: bool, now: str
+) -> bool:
+    cur = conn.execute(
+        "UPDATE endpoints SET enabled = ?, updated_at = ? WHERE id = ?",
+        (int(enabled), now, endpoint_id),
+    )
+    return cur.rowcount == 1
+
+
+def delete_endpoint(conn: sqlite3.Connection, endpoint_id: int) -> bool:
+    """Hard delete; checks, alert state and sent alerts go with it (ON DELETE CASCADE)."""
+    cur = conn.execute("DELETE FROM endpoints WHERE id = ?", (endpoint_id,))
+    return cur.rowcount == 1

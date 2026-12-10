@@ -166,3 +166,41 @@ def resolve_target(
         sni=None if literal is not None else name,
         addresses=tuple(str(ip) for ip in candidates),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class StaticTarget:
+    """Canonical values to store for an endpoint; DNS is checked on every check, not here."""
+
+    host: str
+    port: int
+    connect_ip: str | None
+
+
+def validate_static(
+    host: str, port: int, connect_ip: str | None, policy: TargetPolicy
+) -> StaticTarget:
+    """Everything the policy can say without DNS: host syntax, allowed port, IP literals.
+
+    Raises TargetDenied with a reason that is safe to show.
+    """
+    name = normalize_host(host)
+    if isinstance(port, bool) or not isinstance(port, int) or port not in policy.allowed_ports:
+        allowed = ", ".join(str(p) for p in policy.allowed_ports)
+        raise TargetDenied(f"port {port} is not allowed (ALLOWED_PORTS: {allowed})")
+    try:
+        literal: IPAddress | None = ipaddress.ip_address(name)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        reason = address_denial(literal, policy)
+        if reason:
+            raise TargetDenied(f"host {literal} is {reason}")
+    ip_text = None
+    if connect_ip is not None:
+        ip = _parse_ip(connect_ip, "connect_ip")
+        reason = address_denial(ip, policy)
+        if reason:
+            raise TargetDenied(f"connect_ip {ip} is {reason}")
+        ip_text = str(ip)
+    return StaticTarget(name, port, ip_text)

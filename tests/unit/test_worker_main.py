@@ -17,8 +17,9 @@ class FakeWorker:
         self.cycles = 0
         self.deliveries = 0
 
-    def run_cycle(self, stop=None):
+    def run_cycle(self, stop=None, between=None):
         self.cycles += 1
+        self.between = between
         return 0
 
     def deliver_alerts(self):
@@ -157,3 +158,46 @@ def test_main_refuses_legacy_db(monkeypatch, tmp_path):
             logging.getLogger().removeHandler(handler)
             handler.close()
     assert "migration_refused" in (tmp_path / "logs" / "worker.log").read_text()
+
+
+def _close_log_handlers():
+    import logging
+
+    for handler in list(logging.getLogger().handlers):
+        logging.getLogger().removeHandler(handler)
+        handler.close()
+
+
+def _env(monkeypatch, tmp_path, ipc_dir):
+    (tmp_path / "logs").mkdir()
+    monkeypatch.setenv("LOG_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "app.db"))
+    monkeypatch.setenv("IPC_DIR", str(ipc_dir))
+
+
+def test_main_ipc_unavailable_exits_1(monkeypatch, tmp_path):
+    blocker = tmp_path / "ipc"
+    blocker.write_text("a file where the directory should be")
+    _env(monkeypatch, tmp_path, blocker)
+
+    try:
+        assert worker_main.main() == 1
+    finally:
+        _close_log_handlers()
+    assert "event=ipc_unavailable" in (tmp_path / "logs" / "worker.log").read_text()
+
+
+def test_main_starts_and_stops(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path, tmp_path / "ipc")
+    ran = []
+    monkeypatch.setattr(Loop, "run", lambda self: ran.append(self.process_requests))
+
+    try:
+        assert worker_main.main() == 0
+    finally:
+        _close_log_handlers()
+    assert len(ran) == 1
+    assert (tmp_path / "ipc" / "requests").is_dir()
+    log_text = (tmp_path / "logs" / "worker.log").read_text()
+    assert "event=worker_ready schema_version=1" in log_text
+    assert "event=stop component=worker" in log_text
