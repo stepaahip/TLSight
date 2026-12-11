@@ -97,7 +97,7 @@ def unused_port():
 
 
 def test_run_check_denied_target_is_a_failed_result():
-    result = run_check("localhost", 443, "127.0.0.1", TargetPolicy(), FAST)
+    result = run_check("a.test", 443, "127.0.0.1", TargetPolicy(), FAST)
 
     assert result.ok is False
     assert result.error == "target denied: connect_ip 127.0.0.1 is loopback"

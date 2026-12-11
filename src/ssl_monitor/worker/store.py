@@ -234,3 +234,17 @@ def delete_endpoint(conn: sqlite3.Connection, endpoint_id: int) -> bool:
     """Hard delete; checks, alert state and sent alerts go with it (ON DELETE CASCADE)."""
     cur = conn.execute("DELETE FROM endpoints WHERE id = ?", (endpoint_id,))
     return cur.rowcount == 1
+
+
+def count_endpoints(conn: sqlite3.Connection) -> int:
+    return int(conn.execute("SELECT count(*) FROM endpoints").fetchone()[0])
+
+
+def next_unchecked_endpoint(conn: sqlite3.Connection) -> Endpoint | None:
+    """The oldest enabled endpoint without any check (imported rows, roadmap D43)."""
+    row = conn.execute(
+        "SELECT id, host, port, connect_ip, enabled FROM endpoints e"
+        " WHERE enabled = 1 AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.endpoint_id = e.id)"
+        " ORDER BY id LIMIT 1"
+    ).fetchone()
+    return _endpoint(row) if row else None

@@ -34,7 +34,7 @@ def test_worker_values():
         {
             "CHECK_INTERVAL_SECONDS": "3600",
             "ALLOWED_PORTS": "8443, 443, 443",
-            "ALLOWED_PRIVATE_NETWORKS": "10.29.0.0/16,10.30.0.0/16",
+            "ALLOWED_PRIVATE_NETWORKS": "10.29.0.0/16,10.28.0.0/16",
             "ALERT_THRESHOLDS_DAYS": "7,30,14",
             "RUN_ON_STARTUP": "false",
             "SMTP_HOST": "smtp.gmail.com",
@@ -49,7 +49,7 @@ def test_worker_values():
     assert c.allowed_ports == (443, 8443)
     assert c.allowed_private_networks == (
         ipaddress.ip_network("10.29.0.0/16"),
-        ipaddress.ip_network("10.30.0.0/16"),
+        ipaddress.ip_network("10.28.0.0/16"),
     )
     assert c.alert_thresholds_days == (30, 14, 7)
     assert c.run_on_startup is False
@@ -76,11 +76,41 @@ def test_worker_values():
         ({"DB_PATH": "data/app.db"}, "must be an absolute path"),
         ({"ALERT_THRESHOLDS_DAYS": "30,0"}, "threshold 0 is outside"),
         ({"LOG_LEVEL": "TRACE"}, "LOG_LEVEL"),
+        ({"ALLOWED_PRIVATE_NETWORKS": "192.168.0.0/16"}, "overlaps the Compose network"),
+        (
+            {"DOCKER_SUBNETS": "10.9.0.0/24", "ALLOWED_PRIVATE_NETWORKS": "10.0.0.0/8"},
+            "10.0.0.0/8 overlaps the Compose network 10.9.0.0/24",
+        ),
+        ({"DOCKER_SUBNETS": "10.9.0.1/24"}, "DOCKER_SUBNETS: not a network"),
+        ({"MAX_ENDPOINTS": "0"}, "MAX_ENDPOINTS"),
     ],
 )
 def test_worker_invalid(env, message):
     with pytest.raises(ConfigError, match=message):
         load_worker_config(env)
+
+
+def test_docker_subnets_and_endpoint_limit():
+    default = load_worker_config({})
+    assert [str(n) for n in default.docker_subnets] == [
+        "192.168.250.0/24",
+        "192.168.251.0/24",
+        "192.168.252.0/24",
+    ]
+    assert default.max_endpoints == 1000
+    # D23: the owner's internal networks do not overlap the default Compose subnets (D44).
+    owner = load_worker_config({"ALLOWED_PRIVATE_NETWORKS": "10.29.0.0/16,10.30.0.0/16"})
+    assert len(owner.allowed_private_networks) == 2
+
+    c = load_worker_config(
+        {
+            "DOCKER_SUBNETS": "10.9.0.0/24",
+            "ALLOWED_PRIVATE_NETWORKS": "10.30.0.0/16, fd00::/8",
+            "MAX_ENDPOINTS": "50",
+        }
+    )
+    assert [str(n) for n in c.docker_subnets] == ["10.9.0.0/24"]
+    assert c.max_endpoints == 50
 
 
 def test_all_errors_reported_at_once():

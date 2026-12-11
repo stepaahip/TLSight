@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import stat
 import uuid
 from datetime import timedelta
@@ -214,3 +215,48 @@ def test_take_result_malformed_file_is_deleted(ipc_dir):
 def test_write_result_refuses_unknown_status(ipc_dir):
     with pytest.raises(ValueError, match="unknown status"):
         ipc.write_result(ipc_dir, RID, None, "maybe", now=NOW)
+
+
+# -- import_endpoints ------------------------------------------------------------------------
+
+
+def test_import_rows_validated_like_add():
+    rows = [
+        {"host": "a.test", "port": 443},
+        {"host": "b.test", "port": 8443, "connect_ip": "1.2.3.4"},
+    ]
+
+    checked = ipc.validate_params("import_endpoints", {"rows": rows})
+
+    assert checked["rows"] == [
+        {"host": "a.test", "port": 443, "connect_ip": None},
+        {"host": "b.test", "port": 8443, "connect_ip": "1.2.3.4"},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("rows", "reason"),
+    [
+        ([], "list of 1-20"),
+        ([{"host": "a.test", "port": 443}] * 21, "list of 1-20"),
+        ({"host": "a.test"}, "list of 1-20"),
+        (["a.test"], "rows[0] must be an object"),
+        ([{"host": "a.test"}], "rows[0]: port is required"),
+        ([{"port": 443}], "rows[0]: host is required"),
+        ([{"host": "a.test", "port": True}], "rows[0].port must be an integer"),
+        ([{"host": "a.test", "port": 443, "x": 1}], "rows[0]: unknown keys: x"),
+        ([{"host": "", "port": 443}], "rows[0].host must be a non-empty"),
+        ([{"host": "a.test", "port": 443, "connect_ip": 5}], "rows[0].connect_ip must be"),
+    ],
+)
+def test_import_rows_rejected(rows, reason):
+    with pytest.raises(ipc.RequestRejected, match=re.escape(reason)):
+        ipc.validate_params("import_endpoints", {"rows": rows})
+
+
+def test_submit_refuses_request_over_4_kib(ipc_dir):
+    rows = [{"host": "h" * 240 + f"{i:02}.test", "port": 443} for i in range(20)]
+
+    with pytest.raises(ipc.RequestRejected, match="larger than 4096"):
+        ipc.submit(ipc_dir, "import_endpoints", {"rows": rows}, now=NOW, max_pending=10)
+    assert ipc.pending_count(ipc_dir) == 0

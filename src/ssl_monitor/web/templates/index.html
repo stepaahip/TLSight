@@ -41,6 +41,22 @@
       </label>
       <button type="submit" class="btn btn-primary" id="addBtn">Add</button>
     </form>
+    <div class="file-actions">
+      <input type="file" id="importFile" accept=".csv,text/csv,text/plain" hidden>
+      <button type="button" class="btn btn-outline btn-sm" id="importBtn"
+              data-max-rows="{{ import_max_rows }}" data-max-bytes="{{ import_max_kib * 1024 }}">Import CSV</button>
+      <span class="info" tabindex="0" aria-label="CSV import format" title="CSV import format
+• One endpoint per line: host;port;connect_ip
+• port is optional (default 443), connect_ip is optional
+• Separator: semicolon or comma
+• Optional header line: host;port;connect_ip
+• Empty lines and lines starting with # are skipped
+• At most {{ import_max_rows }} rows and {{ import_max_kib }} KiB, UTF-8
+• Rules as for Add: allowed ports, no private or local addresses
+• Duplicates are reported, not added twice
+• New endpoints are checked in the background">ⓘ</span>
+      <a class="btn btn-outline btn-sm" id="exportBtn" href="/api/endpoints/export.csv" download>Export CSV</a>
+    </div>
   </section>
 
   <section class="card">

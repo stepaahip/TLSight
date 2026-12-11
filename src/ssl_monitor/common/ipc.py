@@ -39,11 +39,12 @@ STATUSES = frozenset({"ok", "exists", "not_found", "denied", "error", "rejected"
 
 MAX_HOST_CHARS = 255  # normalized hosts are at most 253; the worker checks the syntax
 MAX_IP_CHARS = 45  # longest textual IPv6 (with an embedded IPv4)
+MAX_IMPORT_ROWS = 20  # per import_endpoints request; the 4 KiB file cap still applies
 
 
 @dataclass(frozen=True, slots=True)
 class _Param:
-    kind: str  # "endpoint_id" | "port" | "bool" | "host" | "ip"
+    kind: str  # "endpoint_id" | "port" | "bool" | "host" | "ip" | "targets"
     required: bool = True
 
 
@@ -54,6 +55,9 @@ ACTIONS: dict[str, dict[str, _Param]] = {
     "delete_endpoint": {"endpoint_id": _Param("endpoint_id")},
     "check_endpoint": {"endpoint_id": _Param("endpoint_id")},
     "adhoc_check": _TARGET,
+    # CSV import: rows are added without an immediate check; the worker checks new endpoints
+    # in the background (roadmap D43). The UI sends a file in chunks that fit in 4 KiB.
+    "import_endpoints": {"rows": _Param("targets")},
     "send_test_email": {},
 }
 
@@ -182,7 +186,24 @@ def _check_param(name: str, spec: _Param, value: Any) -> Any:
                 return None
             if type(value) is not str or not value or len(value) > MAX_IP_CHARS:
                 raise RequestRejected(f"{name} must be null or an IP address string")
+        case "targets":
+            if type(value) is not list or not 1 <= len(value) <= MAX_IMPORT_ROWS:
+                raise RequestRejected(f"{name} must be a list of 1-{MAX_IMPORT_ROWS} targets")
+            return [_check_target(f"{name}[{i}]", row) for i, row in enumerate(value)]
     return value
+
+
+def _check_target(name: str, row: object) -> dict[str, Any]:
+    """One import row: exactly host, port and an optional connect_ip, like add_endpoint."""
+    if type(row) is not dict:
+        raise RequestRejected(f"{name} must be an object")
+    unknown = sorted(set(row) - set(_TARGET))
+    if unknown:
+        raise RequestRejected(f"{name}: unknown keys: {', '.join(unknown)}")
+    for key in ("host", "port"):
+        if key not in row:
+            raise RequestRejected(f"{name}: {key} is required")
+    return {key: _check_param(f"{name}.{key}", spec, row.get(key)) for key, spec in _TARGET.items()}
 
 
 def validate_params(action: str, params: object) -> dict[str, Any]:
@@ -254,6 +275,9 @@ def submit(
         "created_at": to_iso(now),
         "params": {k: v for k, v in checked.items() if v is not None},
     }
+    data = json.dumps(payload, ensure_ascii=True, separators=(",", ":")).encode("ascii")
+    if len(data) > MAX_FILE_BYTES:
+        raise RequestRejected(f"request is larger than {MAX_FILE_BYTES} bytes")
     write_json_atomic(requests_dir(ipc_dir), request_id, payload)
     return request_id
 

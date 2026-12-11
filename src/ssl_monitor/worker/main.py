@@ -55,12 +55,14 @@ class Loop:
         self.next_cycle = now if worker.config.run_on_startup else now + interval
         self.next_db_heartbeat = now
         self.next_alert_retry = now + ALERT_RETRY_SECONDS
+        self.backlog = False  # an unchecked endpoint was just checked: do not sleep
 
     def _housekeeping(self) -> None:
-        """Heartbeat file, DB heartbeat (throttled) and request files.
+        """Heartbeat file, DB heartbeat (throttled), request files and one new endpoint.
 
         Runs every tick and between endpoints of a cycle, so a long cycle stays healthy and
-        UI requests are answered during it.
+        UI requests are answered during it. Imported endpoints are checked one per call, so
+        requests are never blocked behind a whole import (roadmap D43).
         """
         now = self.clock()
         self.heartbeat_file.touch()
@@ -69,6 +71,7 @@ class Loop:
                 store.record_heartbeat(conn, to_iso(utc_now()))
             self.next_db_heartbeat = now + DB_HEARTBEAT_SECONDS
         self.process_requests()
+        self.backlog = self.worker.check_unchecked()
 
     def tick(self) -> None:
         now = self.clock()
@@ -89,7 +92,8 @@ class Loop:
                 # A bad tick (DB busy, disk full) must not kill the worker; it is logged and
                 # retried on the next tick. The health check sees a stale heartbeat otherwise.
                 log.exception("event=tick_failed")
-            self.stop.wait(TICK_SECONDS)
+                self.backlog = False
+            self.stop.wait(0 if self.backlog else TICK_SECONDS)
 
 
 def main(argv: list[str] | None = None) -> int:

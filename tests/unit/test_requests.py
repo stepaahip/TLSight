@@ -128,6 +128,73 @@ def test_allowed_private_network(setup):
     assert rows(db, "SELECT connect_ip FROM endpoints") == [("10.29.1.5",)]
 
 
+def test_import_adds_rows_without_checking(setup):
+    processor, db, _ = setup
+    call(processor, "add_endpoint", {"host": "old.test", "port": 443})
+    processor.worker.check.calls.clear()
+    rows_in = [
+        {"host": "New.test.", "port": 443},
+        {"host": "old.test", "port": 443},
+        {"host": "new.test", "port": 443},  # duplicate inside the file
+        {"host": "a.test", "port": 22},
+        {"host": "b.test", "port": 443, "connect_ip": "1.1.1.1"},
+        {"host": "bad_host", "port": 443},
+    ]
+
+    result = call(processor, "import_endpoints", {"rows": rows_in})
+
+    assert result["status"] == "ok"
+    data = result["data"]
+    assert len(data["added"]) == 2
+    assert data["exists"] == 2
+    assert [f["index"] for f in data["failed"]] == [3, 5]
+    assert "port 22 is not allowed" in data["failed"][0]["error"]
+    assert processor.worker.check.calls == []  # checked later, in the background
+    assert rows(db, "SELECT host, connect_ip FROM endpoints ORDER BY id") == [
+        ("old.test", None),
+        ("new.test", None),
+        ("b.test", "1.1.1.1"),
+    ]
+
+    # The worker loop then checks them one by one.
+    assert processor.worker.check_unchecked() is True
+    assert processor.worker.check_unchecked() is True
+    assert processor.worker.check_unchecked() is False
+    assert processor.worker.check.calls == ["new.test", "b.test"]
+
+
+def test_import_result_with_20_failed_rows_fits_in_a_result_file(setup):
+    processor, _, _ = setup
+    rows_in = [{"host": "x" * 150 + f"-{i}.test", "port": 22} for i in range(20)]
+
+    result = call(processor, "import_endpoints", {"rows": rows_in})
+
+    assert result["status"] == "ok"
+    assert len(result["data"]["failed"]) == 20
+    assert all(len(f["error"]) <= 100 for f in result["data"]["failed"])
+
+
+def test_endpoint_limit(setup):
+    processor, db, _ = setup
+    processor.config = replace(processor.config, max_endpoints=2)
+    processor.worker.config = processor.config
+    call(processor, "add_endpoint", {"host": "a.test", "port": 443})
+
+    result = call(
+        processor,
+        "import_endpoints",
+        {"rows": [{"host": "b.test", "port": 443}, {"host": "c.test", "port": 443}]},
+    )
+    again = call(processor, "add_endpoint", {"host": "a.test", "port": 443})
+    over = call(processor, "add_endpoint", {"host": "d.test", "port": 443})
+
+    assert len(result["data"]["added"]) == 1
+    assert "endpoint limit reached (2" in result["data"]["failed"][0]["error"]
+    assert again["status"] == "exists"  # a duplicate is still reported as such
+    assert over["status"] == "denied"
+    assert rows(db, "SELECT count(*) FROM endpoints") == [(2,)]
+
+
 def test_update_enabled(setup):
     processor, db, _ = setup
     endpoint_id = add(db, "a.test")

@@ -10,7 +10,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-__version__ = "0.2.0"
+__version__ = "0.3.0-dev"
 
 
 @dataclass(frozen=True, slots=True)

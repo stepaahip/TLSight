@@ -78,6 +78,8 @@ services:
       RUN_ON_STARTUP: ${RUN_ON_STARTUP:-true}
       ALLOWED_PORTS: ${ALLOWED_PORTS:-443,8443}
       ALLOWED_PRIVATE_NETWORKS: ${ALLOWED_PRIVATE_NETWORKS:-}
+      DOCKER_SUBNETS: ${APP_SUBNET:-192.168.250.0/24},${FRONTEND_SUBNET:-192.168.251.0/24},${EGRESS_SUBNET:-192.168.252.0/24}
+      MAX_ENDPOINTS: ${MAX_ENDPOINTS:-1000}
       ALERT_THRESHOLDS_DAYS: ${ALERT_THRESHOLDS_DAYS:-30,14,7,1}
       ALERT_ERROR_AFTER_FAILURES: ${ALERT_ERROR_AFTER_FAILURES:-3}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -106,11 +108,19 @@ services:
       - data:/data:ro
     entrypoint: ["python", "-m", "sqlite3", "/data/app.db"]
 
+# Fixed subnets (roadmap D23): the worker gets the same list in DOCKER_SUBNETS and refuses
+# to start when ALLOWED_PRIVATE_NETWORKS overlaps them.
 networks:
   app:
     internal: true # no route outside: web cannot reach the internet
-  frontend: {} # only for edge's published port
-  egress: {} # worker's outbound connections (checks, SMTP)
+    ipam:
+      config: [{ subnet: "${APP_SUBNET:-192.168.250.0/24}" }]
+  frontend: # only for edge's published port
+    ipam:
+      config: [{ subnet: "${FRONTEND_SUBNET:-192.168.251.0/24}" }]
+  egress: # worker's outbound connections (checks, SMTP)
+    ipam:
+      config: [{ subnet: "${EGRESS_SUBNET:-192.168.252.0/24}" }]
 
 volumes:
   data:

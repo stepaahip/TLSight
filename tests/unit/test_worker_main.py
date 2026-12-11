@@ -16,6 +16,13 @@ class FakeWorker:
         self.config = config
         self.cycles = 0
         self.deliveries = 0
+        self.unchecked = 0  # how many calls of check_unchecked() still find work
+
+    def check_unchecked(self):
+        if self.unchecked:
+            self.unchecked -= 1
+            return True
+        return False
 
     def run_cycle(self, stop=None, between=None):
         self.cycles += 1
@@ -100,6 +107,18 @@ def test_db_heartbeat(db, tmp_path):
 
     with connect_rw(db) as conn:
         assert conn.execute("SELECT heartbeat_at FROM worker_status").fetchone()[0] != "old"
+
+
+def test_backlog_of_unchecked_endpoints_skips_the_sleep(db, tmp_path):
+    loop, worker, _, _ = make_loop(db, tmp_path)
+    worker.unchecked = 2
+
+    loop.tick()
+    assert loop.backlog is True
+    loop.tick()
+    assert loop.backlog is True
+    loop.tick()
+    assert loop.backlog is False
 
 
 def test_run_survives_a_failing_tick_and_stops(db, tmp_path, monkeypatch):
