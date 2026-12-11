@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
 ### Added
 
 - Trust status from a second, verifying handshake (system CA store, hostname check):
@@ -29,18 +31,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `{"connect_ip": ...}`, worker action `set_connect_ip`.
 - "SSL Expiry Monitor" in the header links to the main page on every page; "Top" button on the
   endpoint page.
-
-### Fixed
-
-- Hidden buttons ("Show more" in the history) were shown: button styles overrode `hidden`.
-
-### Changed
-
-- Email only for certificate expiry (D45): no "Check failing" email any more; failures are
-  shown in the UI (warning sign) and metrics. "Recovered" is sent only after an expiry email.
-
-### Added
-
 - CSV import and export of endpoints (`host;port;connect_ip`, `;` or `,`, optional header,
   `#` comments; at most 500 rows and 64 KiB; format help on an ⓘ icon). Imported rows are
   added without waiting for checks; the worker checks new endpoints in the background and the
@@ -51,8 +41,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Email only for certificate expiry (D45): no "Check failing" email any more; failures are
+  shown in the UI (warning sign) and metrics. "Recovered" is sent only after an expiry email.
 - Hosts must be fully qualified names (at least one dot): a single label such as `sedcdsc` is
   refused on add and import instead of being stored and failing DNS on every check.
+
+### Fixed
+
+- Hidden buttons ("Show more" in the history) were shown: button styles overrode `hidden`.
 
 ### Security
 
@@ -162,6 +158,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Legacy baseline before the restructuring: Flask web + scheduler container, SQLite, TLS expiry
 checks, email alerts, Prometheus metrics. See `docs/legacy-notes.md`.
 
-[Unreleased]: https://github.com/stepaahip/ssl-expiry-monitor/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/stepaahip/ssl-expiry-monitor/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/stepaahip/ssl-expiry-monitor/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/stepaahip/ssl-expiry-monitor/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/stepaahip/ssl-expiry-monitor/releases/tag/v0.1.0

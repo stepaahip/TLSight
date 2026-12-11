@@ -413,8 +413,9 @@ Custom CA (D47), branch `feature/custom-ca`, then tag `v0.3.0`.
       Verified: headless Chrome (link on both pages; Top shown after scrolling, returns to 0).
       Also fixed: `.btn` overrode the `hidden` attribute ("Show more" and "Remove CA" were
       visible when they should not be); now `[hidden]` always wins.
-- [ ] Check on the owner's host (migration `003` with a backup, upload through edge, an
-      internal host signed by a private CA, add with a CA, edit connect IP).
+- [x] Check on the owner's host (migration `003` with a backup, upload through edge, an
+      internal host signed by a private CA, add with a CA, edit connect IP). Verified by the
+      owner 2026-12-11; released as `v0.3.0`.
 
 ## Phase 6 — Alerts and reliability
 
