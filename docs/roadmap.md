@@ -58,6 +58,7 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D46 (2026-12-11) | Phase 5 schema changes go into migration `002` (the D35 in-place edit of `001` is no longer used: the real host has data, incl. alert state). Trust status: system CA store only, no extra CA option; a mark next to days left (✓ / ✗ with the reason on hover), details on the endpoint page. Check history kept `CHECK_RETENTION_DAYS` (365) days, older checks deleted daily; the endpoint page shows the last 50 with "more". Single-label hosts are refused | Owner answers for batch 2 |
 | D47 (2026-12-11) | Custom CA per endpoint (replaces "no extra CA option" of D46): uploaded on the endpoint page (PEM with up to 5 certificates or one DER; each a CA or self-signed), parsed and stored by the worker (migration `003`, `endpoint_cas`); an endpoint with a custom CA is verified against it **only**, not the system store. The table shows a green ⚙ instead of ✓ for such endpoints. Not part of CSV import/export. PKCS#7 (`.p7b`) is the DER form of a whole chain; there is no other DER chain format | Owner request: internal hosts signed by a private CA |
 | D48 (2026-12-11) | Follow-ups before `v0.3.0`: a custom CA can be chosen in the Add form and is stored with the new endpoint before its first check (a duplicate keeps its own CA; a bad file adds nothing); an endpoint added with a connect IP gets "Edit Connect IP" on its page (change or remove; same id, history and alert state); "SSL Expiry Monitor" links to the main page on every page; "Top" button on the endpoint page. Endpoint groups go to Phase 9 | Owner feedback on the custom CA build |
+| D49 (2026-12-11) | Batch 3 (Phases 6, 7): alert delivery is retried at the end of every cycle and every 5 minutes for 24 h after the alert was queued, then `failed` with an ERROR (instead of 5 attempts). The "Send test email" button is removed (API `POST /api/test-email` stays, docs/operations.md); a "Metrics ↗" link takes its place. Alerts are verified end to end with a local TLS server and a local SMTP server (pytest), the owner's host checks the real email and `--force-recreate`. Manual backup and restore are worker commands (`backup`, `restore FILE`), documented and tested; automatic scheduled backups stay in Phase 9 | Owner answers for batch 3 |
 | D29 (2026-12-08) | Basic target policy moves from Phase 4 into Phase 2 step 2c: ports `ALLOWED_PORTS` (443, 8443), loopback/link-local/multicast/reserved always denied, private ranges denied except `ALLOWED_PRIVATE_NETWORKS` (D23). DNS is resolved fresh on **every** check; the worker connects to the address it has just validated (no second lookup), so DNS changes are followed | Without it the worker would be an open SSRF proxy once it is the only component with network |
 | D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
@@ -419,20 +420,53 @@ Custom CA (D47), branch `feature/custom-ca`, then tag `v0.3.0`.
 
 ## Phase 6 — Alerts and reliability
 
-- [ ] State machine per architecture §9 with unit tests for every transition (incl. renewal
-      by fingerprint change, error after N failures, restart in the middle).
-- [ ] Verify on a real host: 30-day alert (regression), expired alert once, recovery after
-      renewal, no duplicates after `docker compose up -d --force-recreate`.
-- [ ] SMTP timeout/refusal: logged, recorded in `alerts_sent`, retried, never duplicated.
-- [ ] DNS/TLS failures, `SQLITE_BUSY`, container restarts during a check.
-- [ ] "Send test email" action.
+Branch `feature/phase6-reliability` (batch 3, D49).
+
+- [x] State machine per architecture §9 with unit tests for every transition (incl. renewal
+      by fingerprint change, error after N failures, restart in the middle). Verified:
+      `test_alerts.py` (every transition and email text), `test_restart_continues_from_stored_state`.
+- [x] End to end without the network: the real checker against a local TLS server, the real
+      mailer against a local SMTP server, a controlled clock: 30-day alert, 14-day alert,
+      expired while SMTP refuses, worker restart, expired sent once, renewal → recovery; every
+      email exactly once. Verified: `tests/integration/test_alert_flow.py`.
+- [x] SMTP timeout/refusal: logged, recorded in `alerts_sent`, retried for 24 h, then `failed`
+      with an ERROR; never sent twice (the only exception, a crash between the SMTP accept and
+      the commit, is documented). Verified: `test_failed_send_is_retried_for_24_hours_then_given_up`,
+      `test_retry_succeeds_without_duplicate`.
+- [x] DNS/TLS failures are check results (`test_checker.py`); a failing tick (e.g. `SQLITE_BUSY`
+      after the 2 s busy timeout) is logged and retried (`test_run_survives_a_failing_tick_and_stops`);
+      a check interrupted by a restart leaves no partial row (check, alert state and alert in
+      one transaction).
+- [x] One worker per database: a lock on `/data/worker.lock`, a second worker refuses to
+      start (stderr only, it never opens `worker.log`). Verified:
+      `test_second_worker_refuses_to_start_without_touching_the_log`; throwaway Compose stack.
+- [x] "Send test email" action: API only (`docs/operations.md`), the UI button is removed (D49).
+- [ ] Owner's host: a real test email through the API; `docker compose up -d --force-recreate`
+      sends nothing twice.
+
+Backup and restore (MVP criterion 6, D49):
+
+- [x] `python -m ssl_monitor.worker backup` (SQLite backup API, `/data/backups/*-manual.db`,
+      never rotated) and `restore FILE` (refused while the worker runs; checks the file;
+      copies the current database first; older schema migrated at start, newer refused);
+      `docs/operations.md`. Verified: `test_backup_and_restore`,
+      `test_manual_backups_are_not_rotated`, `test_restore_refuses_*`.
+- [x] Backup → change → restore on a throwaway Compose stack (real images, UID 10001,
+      read-only root): backup with `exec`, copy to the host and back with `docker compose cp`,
+      restore refused while the worker runs, a second worker refused, restore with `run`,
+      the change after the backup is gone, `pre-restore` copy written.
+- [ ] The same on the owner's host.
 
 ## Phase 7 — Observability
 
-- [ ] Final metric names and labels (D17: legacy names from legacy-notes §6 removed, listed
-      as a breaking change in CHANGELOG); `docs/metrics.md` with example Prometheus alert rules
-      (e.g. `ssl_cert_not_after_timestamp_seconds - time() < 14 * 86400`, stale worker heartbeat).
-- [ ] Business events (architecture §11); version in UI, metrics and first log line.
+- [x] Final metric names and labels (D17: legacy names removed, listed as a breaking change in
+      CHANGELOG); `ssl_cert_trusted`, `ssl_monitor_alerts{status}` and worker build info added;
+      `docs/metrics.md` with example Prometheus alert rules. Verified: `test_metrics_endpoint`,
+      `test_metrics_trust_worker_build_and_alerts`.
+- [x] Business events (architecture §11): every one listed there is logged (`event=...`);
+      version in UI, metrics (`ssl_monitor_build_info`) and the first log line. Verified: grep
+      of `event=` in the sources against §11; `test_version.py`.
+- [x] "Metrics ↗" link in the UI header (D49).
 - [x] Worker heartbeat visible in UI: a red banner on both pages when the heartbeat is older
       than 3 minutes or missing (age computed by web, not the browser clock). Verified in
       headless Chrome (missing heartbeat); owner's host: worker stopped for 3+ min (2026-12-11).

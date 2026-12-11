@@ -9,21 +9,26 @@ SIGTERM/SIGINT: the current check finishes, then the process exits.
 
 from __future__ import annotations
 
+import argparse
+import contextlib
+import fcntl
 import logging
+import os
 import signal
+import sqlite3
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from ssl_monitor.common.clock import to_iso, utc_now
 from ssl_monitor.common.config import ConfigError, WorkerConfig, load_worker_config
 from ssl_monitor.common.db import connect_rw
 from ssl_monitor.common.logs import LogSetupError, log_startup, setup_logging
-from ssl_monitor.common.version import build_info
+from ssl_monitor.common.version import BuildInfo, build_info
 from ssl_monitor.worker import store
-from ssl_monitor.worker.migrate import MigrationError, migrate
+from ssl_monitor.worker.migrate import MigrationError, backup, migrate, restore
 from ssl_monitor.worker.requests import RequestProcessor
 from ssl_monitor.worker.service import Worker
 
@@ -101,12 +106,84 @@ class Loop:
             self.stop.wait(0 if self.backlog else TICK_SECONDS)
 
 
+class AlreadyRunning(Exception):
+    """Another worker process holds the lock on this database."""
+
+
+@contextlib.contextmanager
+def worker_lock(db_path: str) -> Iterator[None]:
+    """Exclusive lock next to the database for the life of the process: one worker per
+    database, and no restore while it runs. The kernel releases it when the process ends,
+    also after a crash; it works across containers that share the data volume."""
+    path = Path(db_path).parent / "worker.lock"
+    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o640)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise AlreadyRunning(f"another worker is using {db_path}") from None
+        yield
+    finally:
+        os.close(fd)
+
+
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="python -m ssl_monitor.worker")
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("run", help="run the worker (default)")
+    commands.add_parser("backup", help="copy the database to <data>/backups/ (kept)")
+    restore = commands.add_parser("restore", help="replace the database with a backup file")
+    restore.add_argument("file", help="backup file, e.g. /data/backups/app-...-manual.db")
+    return parser.parse_args(argv)
+
+
+def _backup_command(config: WorkerConfig, command: str, file: str | None) -> int:
+    """`backup` and `restore`: print to stdout only (one writing process per log file)."""
+    try:
+        if command == "backup":
+            path = backup(config.db_path, "manual")
+            print(f"backup written: {path}")
+            return 0
+        with worker_lock(config.db_path):
+            safety = restore(config.db_path, file or "")
+        print(f"restored {file}; the previous database was saved to {safety}")
+        return 0
+    except AlreadyRunning:
+        print(
+            "ERROR the worker is running: docker compose stop worker web, then retry",
+            file=sys.stderr,
+        )
+        return 1
+    except (MigrationError, OSError, sqlite3.Error) as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 1
+
+
 def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
     try:
         config: WorkerConfig = load_worker_config()
     except ConfigError as exc:
         print(f"ERROR {exc}", file=sys.stderr)
         return 2
+    if args.command in ("backup", "restore"):
+        return _backup_command(config, args.command, getattr(args, "file", None))
+    # The lock comes before the log files: a second worker must not write to worker.log
+    # (one writing process per file, architecture §11), so it reports to stderr only.
+    try:
+        with worker_lock(config.db_path):
+            return _start(config)
+    except AlreadyRunning as exc:
+        print(f"ERROR event=worker_already_running {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(
+            f"ERROR event=lock_failed db={config.db_path} error={exc.strerror!r}", file=sys.stderr
+        )
+        return 1
+
+
+def _start(config: WorkerConfig) -> int:
     try:
         setup_logging(config.log, "worker.log")
     except LogSetupError as exc:
@@ -117,7 +194,10 @@ def main(argv: list[str] | None = None) -> int:
     log_startup(log, "worker", build)
     for warning in config.startup_warnings():
         log.warning("event=config_warning %s", warning)
+    return _run(config, build)
 
+
+def _run(config: WorkerConfig, build: BuildInfo) -> int:
     try:
         version = migrate(config.db_path)
     except MigrationError as exc:

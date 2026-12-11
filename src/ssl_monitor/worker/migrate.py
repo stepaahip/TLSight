@@ -97,7 +97,11 @@ def _applied(conn: sqlite3.Connection) -> dict[int, tuple[str, str]]:
 
 
 def backup(db_path: str, label: str) -> Path:
-    """Copy the database with the SQLite backup API; keep the last BACKUPS_KEPT copies."""
+    """Copy the database with the SQLite backup API.
+
+    Automatic copies (before migrations and restores) keep the last BACKUPS_KEPT; manual
+    copies (`label == "manual"`, `python -m ssl_monitor.worker backup`) are never deleted.
+    """
     backup_dir = Path(db_path).parent / "backups"
     backup_dir.mkdir(mode=0o750, exist_ok=True)
     stamp = to_iso(utc_now()).replace(":", "").replace("-", "")
@@ -115,11 +119,53 @@ def backup(db_path: str, label: str) -> Path:
         source.close()
     os.chmod(target, 0o640)
     copies = sorted(
-        backup_dir.glob(f"{Path(db_path).stem}-*.db"), key=lambda p: (p.stat().st_mtime_ns, p.name)
+        (p for p in backup_dir.glob(f"{Path(db_path).stem}-*.db") if "-manual" not in p.name),
+        key=lambda p: (p.stat().st_mtime_ns, p.name),
     )
     for old in copies[:-BACKUPS_KEPT]:
         old.unlink()
     return target
+
+
+def schema_version(db_path: str) -> int:
+    """Highest applied migration of a database file; MigrationError if it is not ours."""
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    except sqlite3.Error as exc:
+        raise MigrationError(f"{db_path}: cannot open: {exc}") from None
+    try:
+        if conn.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise MigrationError(f"{db_path}: the database is damaged (quick_check failed)")
+        if "schema_migrations" not in _tables(conn):
+            raise MigrationError(f"{db_path}: not an ssl-expiry-monitor database")
+        return conn.execute("SELECT coalesce(max(version), 0) FROM schema_migrations").fetchone()[0]
+    except sqlite3.DatabaseError as exc:
+        raise MigrationError(f"{db_path}: not a SQLite database ({exc})") from None
+    finally:
+        conn.close()
+
+
+def restore(db_path: str, source: str) -> Path:
+    """Replace the database content with `source` (SQLite backup API, the file and its
+    owner stay). The current database is copied first; returns that copy. The worker must be
+    stopped; a newer schema than this code knows is refused, an older one is migrated at the
+    next start."""
+    version = schema_version(source)
+    migrations = load_migrations()
+    latest = migrations[-1].version if migrations else 0
+    if version > latest:
+        raise MigrationError(
+            f"{source} has schema {version:03d}, newer than this version knows ({latest:03d})"
+        )
+    safety = backup(db_path, "pre-restore")
+    src = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
+    dest = sqlite3.connect(db_path)
+    try:
+        src.backup(dest)
+    finally:
+        dest.close()
+        src.close()
+    return safety
 
 
 def migrate(db_path: str, migrations: list[Migration] | None = None) -> int:

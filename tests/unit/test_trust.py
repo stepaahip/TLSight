@@ -371,3 +371,16 @@ def test_parse_ca_upload_rejects_leaf_and_too_many(pki):
         parse_ca_upload(pki["leaf"]())
     with pytest.raises(CertificateParseError, match="at most 5"):
         parse_ca_upload(pem(pki["root"]) * 6)
+
+
+def test_parse_ca_upload_keeps_der_bytes_that_look_like_whitespace():
+    """A DER certificate may end in 0x20/0x0a/...: it must not be stripped."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    for serial in range(1, 400):
+        der = make_cert(cn="CA", key=key, ca=True, san_dns=(), serial=serial)
+        if der[-1:].isspace():
+            break
+    else:
+        pytest.skip("no certificate ending in a whitespace byte was generated")
+    [item] = parse_ca_upload(der)
+    assert item.der == der

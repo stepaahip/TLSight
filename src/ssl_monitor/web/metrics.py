@@ -1,7 +1,7 @@
 """Prometheus text exposition built from the database, no client library (roadmap D7).
 
-Series (architecture §11; final names in Phase 7). Unknown values are absent, never 0.
-Only enabled endpoints are exported (disabled ones are not checked, D38).
+Final series (Phase 7, docs/metrics.md). Unknown values are absent, never 0. Only enabled
+endpoints are exported (disabled ones are not checked, D38).
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from ssl_monitor.common.version import BuildInfo
 CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 
 _HELP = {
-    "ssl_monitor_build_info": ("gauge", "Build information of the web component"),
+    "ssl_monitor_build_info": ("gauge", "Build information of the web and worker components"),
     "ssl_cert_not_after_timestamp_seconds": (
         "gauge",
         "Certificate expiry (notAfter) from the last successful check, Unix time",
@@ -23,7 +23,12 @@ _HELP = {
     "ssl_cert_days_left": ("gauge", "Whole days until certificate expiry, negative once expired"),
     "ssl_check_success": ("gauge", "1 if the last check succeeded, 0 if it failed"),
     "ssl_check_last_timestamp_seconds": ("gauge", "Time of the last check, Unix time"),
+    "ssl_cert_trusted": (
+        "gauge",
+        "1 if the last successful check verified the chain and hostname, 0 if not",
+    ),
     "ssl_monitor_endpoints": ("gauge", "Endpoints by state"),
+    "ssl_monitor_alerts": ("gauge", "Alert emails in the database by delivery status"),
     "ssl_monitor_worker_heartbeat_timestamp_seconds": ("gauge", "Last worker heartbeat, Unix time"),
     "ssl_monitor_worker_last_cycle_timestamp_seconds": (
         "gauge",
@@ -45,13 +50,32 @@ def _ts(text: str | None) -> int | None:
     return int(from_iso(text).timestamp()) if text else None
 
 
+# Trust statuses with a definite answer; "error" (the verifying handshake failed) is unknown.
+_TRUSTED = {"trusted": 1, "untrusted": 0, "hostname_mismatch": 0}
+ALERT_STATUSES = ("pending", "sent", "failed")
+
+
 def render(
-    endpoints: Iterable[dict[str, Any]], status: dict[str, Any] | None, build: BuildInfo
+    endpoints: Iterable[dict[str, Any]],
+    status: dict[str, Any] | None,
+    build: BuildInfo,
+    alerts: dict[str, int] | None = None,
 ) -> str:
     samples: dict[str, list[tuple[dict[str, str], int | float]]] = {name: [] for name in _HELP}
     samples["ssl_monitor_build_info"].append(
         ({"component": "web", "version": build.version, "commit": build.commit or ""}, 1)
     )
+    if status and status.get("version"):
+        samples["ssl_monitor_build_info"].append(
+            (
+                {
+                    "component": "worker",
+                    "version": status["version"],
+                    "commit": status.get("commit_sha") or "",
+                },
+                1,
+            )
+        )
     counts = {"enabled": 0, "disabled": 0}
     for ep in endpoints:
         counts["enabled" if ep["enabled"] else "disabled"] += 1
@@ -72,8 +96,16 @@ def render(
                 (labels, _ts(ep["not_after_utc"]))
             )
             samples["ssl_cert_days_left"].append((labels, ep["days_left"]))
+        trusted = _TRUSTED.get(ep.get("trust_status") or "")
+        if ep["last_ok"] and trusted is not None:
+            samples["ssl_cert_trusted"].append((labels, trusted))
     for state, count in counts.items():
         samples["ssl_monitor_endpoints"].append(({"state": state}, count))
+    if alerts is not None:
+        for alert_status in ALERT_STATUSES:
+            samples["ssl_monitor_alerts"].append(
+                ({"status": alert_status}, alerts.get(alert_status, 0))
+            )
     if status:
         samples["ssl_monitor_worker_heartbeat_timestamp_seconds"].append(
             ({}, _ts(status["heartbeat_at"]))

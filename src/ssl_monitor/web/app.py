@@ -186,7 +186,9 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
         with connect_ro(config.db_path) as conn:
             rows = queries.endpoints(conn, utc_now())
             status = queries.worker_status(conn)
-        return Response(metrics.render(rows, status, build), content_type=metrics.CONTENT_TYPE)
+            alerts = queries.alert_counts(conn)
+        text = metrics.render(rows, status, build, alerts)
+        return Response(text, content_type=metrics.CONTENT_TYPE)
 
     @app.get("/api/endpoints")
     def list_endpoints() -> Response:

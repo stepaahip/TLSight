@@ -247,8 +247,8 @@ def parse_ca_upload(data: bytes) -> tuple[ChainCert, ...]:
     (basicConstraints CA:TRUE) or a self-signed certificate (a server that uses one).
     Raises CertificateParseError with a user-facing reason.
     """
-    data = data.strip()
-    if not data:
+    # Never strip DER: its last bytes (the signature) may be whitespace values.
+    if not data.strip():
         raise CertificateParseError("the file is empty")
     if _PEM_MARKER in data:
         try:

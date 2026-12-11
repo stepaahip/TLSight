@@ -1,18 +1,19 @@
 """Worker service on a real SQLite DB with a fake checker and a fake mail sender."""
 
+import logging
 from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 
-from ssl_monitor.common.clock import utc_now
+from ssl_monitor.common.clock import to_iso, utc_now
 from ssl_monitor.common.config import SmtpConfig, WorkerConfig
 from ssl_monitor.common.db import connect_ro, connect_rw
 from ssl_monitor.worker import store
 from ssl_monitor.worker.checker import CheckResult
 from ssl_monitor.worker.mailer import MailError
 from ssl_monitor.worker.migrate import migrate
-from ssl_monitor.worker.service import MAX_SEND_ATTEMPTS, Worker
+from ssl_monitor.worker.service import ALERT_RETRY_WINDOW, Worker
 from ssl_monitor.worker.x509 import parse_leaf
 from tests.conftest import make_cert
 
@@ -120,18 +121,31 @@ def test_expiring_alert_is_sent_once(db, worker):
     ]
 
 
-def test_failed_send_is_retried_then_given_up(db, worker):
+def test_failed_send_is_retried_for_24_hours_then_given_up(db, worker, caplog):
+    """D49: retried on every delivery run while the alert is younger than 24 h."""
     add(db, "a.test")
     worker.check.days = 10
     worker.send.error = "SMTP connection failed: Connection refused"
 
     worker.run_cycle()
-    for _ in range(MAX_SEND_ATTEMPTS):
+    for _ in range(10):
         worker.deliver_alerts()
+    assert rows(db, "SELECT status, attempts FROM alerts_sent") == [("pending", 11)]
+
+    with connect_rw(db) as conn:  # queued 24 h ago
+        conn.execute(
+            "UPDATE alerts_sent SET created_at = ?", (to_iso(utc_now() - ALERT_RETRY_WINDOW),)
+        )
+    with caplog.at_level(logging.WARNING, logger="ssl_monitor.worker"):
+        worker.deliver_alerts()
+        worker.deliver_alerts()  # given up: not tried again
 
     [(status, attempts, error)] = rows(db, "SELECT status, attempts, last_error FROM alerts_sent")
-    assert (status, attempts) == ("failed", MAX_SEND_ATTEMPTS)
+    assert (status, attempts) == ("failed", 12)
     assert error == "SMTP connection failed: Connection refused"
+    [final] = [r for r in caplog.records if "final=True" in r.getMessage()]
+    assert final.levelno == logging.ERROR
+    assert worker.send.sent == []
 
 
 def test_retry_succeeds_without_duplicate(db, worker):
