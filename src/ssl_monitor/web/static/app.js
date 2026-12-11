@@ -21,55 +21,6 @@ let importing = false;
 let sortKey = localStorage.getItem("sortKey") || "";
 let sortDir = localStorage.getItem("sortDir") === "desc" ? -1 : 1;
 
-const $ = (id) => document.getElementById(id);
-
-function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
-    if (key === "class") node.className = value;
-    else if (key === "text") node.textContent = value;
-    else if (key === "dataset") Object.assign(node.dataset, value);
-    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
-    else if (value === true) node.setAttribute(key, "");
-    else if (value !== false && value !== null && value !== undefined) node.setAttribute(key, value);
-  }
-  for (const child of children) {
-    if (child !== null && child !== undefined) node.append(child);
-  }
-  return node;
-}
-
-// -- messages --------------------------------------------------------------------------
-
-// Messages close by themselves: successes after 5 s, errors after 15 s.
-const MESSAGE_MS = { ok: 5000, error: 15000 };
-let messageTimer = null;
-
-function hideMessage() {
-  clearTimeout(messageTimer);
-  messageTimer = null;
-  $("message").hidden = true;
-}
-
-function showMessage(text, isError = false) {
-  $("messageText").textContent = text;
-  $("message").classList.toggle("error", isError);
-  $("message").hidden = false;
-  clearTimeout(messageTimer);
-  messageTimer = setTimeout(hideMessage, isError ? MESSAGE_MS.error : MESSAGE_MS.ok);
-}
-$("messageClose").addEventListener("click", hideMessage);
-
-// Distinguished names have no spaces after commas; allow a line break after each comma.
-function dnNode(text) {
-  const span = el("span", { class: "dn" });
-  (text || "").split(",").forEach((part, i, parts) => {
-    span.append(i < parts.length - 1 ? `${part},` : part);
-    if (i < parts.length - 1) span.append(document.createElement("wbr"));
-  });
-  return span;
-}
-
 // -- API -------------------------------------------------------------------------------
 
 async function loadEndpoints() {
@@ -83,6 +34,7 @@ async function loadEndpoints() {
     allEndpoints = data.endpoints || [];
     reportWatched();
     const w = data.worker;
+    showWorkerHealth(w);
     $("workerText").textContent = w && w.last_cycle_finished_at
       ? `Last cycle (UTC): ${fmtTs(w.last_cycle_finished_at)}` : "";
     render();
@@ -128,17 +80,27 @@ function failureText(result) {
 
 // -- formatting ------------------------------------------------------------------------
 
-// "2026-12-08T02:28:33Z" → "2026-12-08 02:28:33" (UTC, D24)
-function fmtTs(iso) {
-  return iso ? iso.replace("T", " ").replace("Z", "") : "";
-}
-
 function target(ep) {
   return `${ep.host}:${ep.port}${ep.connect_ip ? ` via ${ep.connect_ip}` : ""}`;
 }
 
 function daysValue(ep) {
   return ep.last_ok && ep.days_left !== null && ep.days_left !== undefined ? ep.days_left : null;
+}
+
+// Trust status of the last check (D46): ✓ trusted, ✗ not trusted, ? verification failed.
+const TRUST = {
+  trusted: { mark: "✓", cls: "trust-ok", label: "Trusted" },
+  untrusted: { mark: "✗", cls: "trust-bad", label: "Not trusted" },
+  hostname_mismatch: { mark: "✗", cls: "trust-bad", label: "Hostname mismatch" },
+  error: { mark: "?", cls: "trust-unknown", label: "Trust not verified" },
+};
+
+function trustMark(ep) {
+  const t = ep.last_ok ? TRUST[ep.trust_status] : null;
+  if (!t) return null;
+  const title = ep.trust_reason ? `${t.label}: ${ep.trust_reason}` : t.label;
+  return el("span", { class: `trust ${t.cls}`, title, "aria-label": title }, t.mark);
 }
 
 function ipSortValue(ep) {
@@ -207,7 +169,7 @@ function renderRow(ep, index) {
   if (failed) {
     daysCell = el("td", {}, el("span", { class: "warn", title: ep.last_error || "check failed", "aria-label": "check failed" }, "⚠"));
   } else {
-    daysCell = el("td", {}, daysValue(ep) === null ? "" : String(daysValue(ep)));
+    daysCell = el("td", { class: "nowrap" }, daysValue(ep) === null ? "" : String(daysValue(ep)), trustMark(ep));
   }
 
   const toggle = el("div", { class: "toggle", role: "group", "aria-label": "Enabled" },
@@ -230,7 +192,7 @@ function renderRow(ep, index) {
 
   return el("tr", { dataset: { id: ep.id }, class: ep.enabled ? "" : "row-off" },
     el("td", {}, String(index + 1)),
-    el("td", { class: "nowrap" }, el("code", {}, ep.host)),
+    el("td", { class: "nowrap" }, el("a", { href: `/endpoints/${ep.id}`, title: "certificate details and history" }, el("code", {}, ep.host))),
     el("td", {}, String(ep.port)),
     ipCell(ep),
     daysCell,

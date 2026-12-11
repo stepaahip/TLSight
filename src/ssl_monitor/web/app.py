@@ -13,7 +13,7 @@ import sqlite3
 import time
 from typing import Any
 
-from flask import Flask, Response, g, jsonify, render_template, request
+from flask import Flask, Response, abort, g, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 
 from ssl_monitor.common import ipc
@@ -22,7 +22,7 @@ from ssl_monitor.common.config import WebConfig, load_web_config
 from ssl_monitor.common.db import connect_ro
 from ssl_monitor.common.logs import ACCESS_LOGGER, log_startup, setup_access_log, setup_logging
 from ssl_monitor.common.version import build_info
-from ssl_monitor.web import csvfile, metrics, queries
+from ssl_monitor.web import certfiles, csvfile, metrics, queries
 
 log = logging.getLogger("ssl_monitor.web")
 access_log = logging.getLogger(ACCESS_LOGGER)
@@ -191,6 +191,96 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
             rows = queries.endpoints(conn, utc_now())
             status = queries.worker_status(conn)
         return jsonify({"endpoints": rows, "worker": status})
+
+    # -- endpoint page, history, downloads (Phase 5, D25) ------------------------------
+
+    @app.get("/endpoints/<int:endpoint_id>")
+    def endpoint_page(endpoint_id: int) -> str:
+        with connect_ro(config.db_path) as conn:
+            ep = queries.endpoint(conn, endpoint_id)
+        if ep is None:
+            abort(404)
+        return render_template(
+            "endpoint.html", app_version=build.display(), endpoint_id=endpoint_id
+        )
+
+    @app.get("/api/endpoints/<int:endpoint_id>")
+    def endpoint_detail(endpoint_id: int) -> Response | tuple[Response, int]:
+        """The endpoint and its latest check (or `?check=<id>`, a check from its history)."""
+        check_id = request.args.get("check", type=int)
+        now = utc_now()
+        with connect_ro(config.db_path) as conn:
+            ep = queries.endpoint(conn, endpoint_id)
+            if ep is None:
+                return _error("endpoint not found", 404)
+            wanted = check_id or ep["latest_check_id"]
+            detail = queries.check_detail(conn, endpoint_id, wanted, now) if wanted else None
+            if check_id and detail is None:
+                return _error("check not found for this endpoint", 404)
+            status = queries.worker_status(conn, now)
+        return jsonify({"endpoint": ep, "check": detail, "worker": status})
+
+    @app.get("/api/endpoints/<int:endpoint_id>/checks")
+    def endpoint_checks(endpoint_id: int) -> Response | tuple[Response, int]:
+        limit = request.args.get("limit", 50, type=int)
+        before = request.args.get("before", None, type=int)
+        if not 1 <= limit <= queries.MAX_HISTORY_LIMIT:
+            return _error(f"limit must be 1-{queries.MAX_HISTORY_LIMIT}", 400)
+        with connect_ro(config.db_path) as conn:
+            if queries.endpoint(conn, endpoint_id) is None:
+                return _error("endpoint not found", 404)
+            rows = queries.checks(conn, endpoint_id, utc_now(), limit=limit + 1, before=before)
+        return jsonify({"checks": rows[:limit], "more": len(rows) > limit})
+
+    def _attachment(data: bytes, name: str, mimetype: str) -> Response:
+        return Response(
+            data,
+            mimetype=mimetype,
+            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        )
+
+    @app.get("/endpoints/<int:endpoint_id>/checks/<int:check_id>/certs/<fingerprint>.<ext>")
+    def download_certificate(endpoint_id: int, check_id: int, fingerprint: str, ext: str):
+        if ext not in ("pem", "cer") or not certfiles.FINGERPRINT_RE.fullmatch(fingerprint):
+            abort(404)
+        with connect_ro(config.db_path) as conn:
+            ep = queries.endpoint(conn, endpoint_id)
+            der = queries.certificate_der(conn, endpoint_id, check_id, fingerprint)
+            detail = queries.check_detail(conn, endpoint_id, check_id, utc_now()) if der else None
+        if ep is None or der is None or detail is None:
+            abort(404)
+        positions = [
+            c["position"]
+            for kind in queries.CHAIN_KINDS
+            for c in detail["chains"][kind]
+            if c["fingerprint_sha256"] == fingerprint
+        ]
+        name = certfiles.cert_name(ep["host"], min(positions, default=0), fingerprint)
+        if ext == "pem":
+            return _attachment(certfiles.pem(der), f"{name}.pem", "application/x-pem-file")
+        return _attachment(der, f"{name}.cer", "application/pkix-cert")
+
+    @app.get("/endpoints/<int:endpoint_id>/checks/<int:check_id>/chain/<kind>.<ext>")
+    def download_chain(endpoint_id: int, check_id: int, kind: str, ext: str):
+        if kind not in queries.CHAIN_KINDS or ext not in ("pem", "p7b", "zip"):
+            abort(404)
+        with connect_ro(config.db_path) as conn:
+            ep = queries.endpoint(conn, endpoint_id)
+            found = ep and queries.check_detail(conn, endpoint_id, check_id, utc_now())
+            chain = queries.chain_der(conn, check_id, kind) if found else []
+            p7b = queries.chain_p7b(conn, check_id, kind) if found else None
+        if not chain:
+            abort(404)
+        base = f"{certfiles.safe_name(ep['host'])}-{kind}"
+        if ext == "pem":
+            data = b"".join(certfiles.pem(der) for _, der in chain)
+            return _attachment(data, f"{base}-fullchain.pem", "application/x-pem-file")
+        if ext == "p7b":
+            if p7b is None:
+                abort(404)
+            return _attachment(p7b, f"{base}.p7b", "application/x-pkcs7-certificates")
+        data = certfiles.chain_zip(ep["host"], kind, chain, p7b, utc_now())
+        return _attachment(data, f"{base}.zip", "application/zip")
 
     @app.get("/api/requests/<request_id>")
     def request_result(request_id: str) -> Response | tuple[Response, int]:

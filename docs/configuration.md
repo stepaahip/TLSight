@@ -40,6 +40,7 @@ Web has no SMTP, network or secret settings by design.
 | Variable | Default | Notes |
 |---|---|---|
 | `CHECK_INTERVAL_SECONDS` | `43200` (12 h) | 60 s … 7 days (roadmap D27) |
+| `CHECK_RETENTION_DAYS` | `365` | check history kept, 7 … 3650 days; deleted once a day, each endpoint's latest check is kept; unused certificates go with it (D46) |
 | `RUN_ON_STARTUP` | `true` | check all endpoints right after start |
 | `CONNECT_TIMEOUT_SECONDS` | `5` | TCP connect, 1 … 60 |
 | `HANDSHAKE_TIMEOUT_SECONDS` | `5` | TLS handshake, 1 … 60 |

@@ -347,25 +347,35 @@ one question round, one real-host check). Most items were built in Phase 2 (2c�
 
 ## Phase 5 — Certificate details (former P0)
 
-- [ ] Leaf details per architecture §7; finalise field names (`signature_hash` vs full
-      algorithm name — both stored).
-- [ ] Trust/hostname status with a second, verifying handshake; presented vs verified chain.
-- [ ] `details_json` written by the worker for scheduled, manual and ad hoc checks.
-- [ ] Raw certificates stored by the worker (D25): table `certificates` (DER, keyed and
-      deduplicated by SHA-256 fingerprint) and `check_certificates` (check, certificate,
-      chain kind `presented`/`verified`, position). PKCS#7 needs ASN.1 encoding: the worker
-      builds it with `cryptography` and stores it per distinct chain, so web stays without
-      `cryptography` (D13); PEM, DER, bundle and ZIP are built by web with the stdlib.
-- [ ] API: `GET /api/endpoints/<id>`, `GET /api/endpoints/<id>/checks?limit=` (history),
-      `GET /api/checks/<id>` (details); downloads
-      `GET /endpoints/<id>/certs/<fingerprint>.{pem,cer}`,
-      `GET /endpoints/<id>/chain/{presented,verified}.{pem,p7b,zip}` with
-      `Content-Disposition: attachment` and safe file names (host + fingerprint prefix).
-- [ ] UI: endpoint page `/endpoints/<id>` (D25), linked from the host in the table: summary,
-      leaf (fingerprint, key, signature, validity, serial, SAN), issuing CA, both chains with
-      per-certificate download buttons and "download all", trust status, history list.
-- [ ] Tests: generated RSA/EC/expired/self-signed/missing-intermediate certificates served by a
-      local TLS server in tests; manual check against real hosts.
+Branch `feature/phase5-details` (batch 2, owner answers D45, D46).
+
+- [x] Leaf details per architecture §7; field names final (`signature_hash` and
+      `signature_algorithm_name` both stored, plus `trust` and `self_issued`). Verified:
+      `test_details`.
+- [x] Trust/hostname status with a second, verifying handshake to the same address;
+      presented vs verified chain. Verified: `test_trust.py` (local root → intermediate → leaf:
+      trusted, hostname mismatch, missing intermediate, expired, unknown root, verifying
+      handshake failure).
+- [x] `details_json` written by the worker for scheduled and manual checks; ad hoc checks
+      return trust status and reason. Verified: `test_checks_store_trust_details_and_deduplicated_chains`.
+- [x] Raw certificates stored by the worker (D25), migration `002` (D46): `certificates`
+      (deduplicated by SHA-256), `chain_bundles` (PKCS#7 per distinct chain, built by the
+      worker), `check_chains`, `check_certificates`. Web builds PEM, bundle and ZIP with the
+      stdlib. Verified: storage tests, `test_upgrade_from_001_keeps_data_and_backs_up`.
+- [x] Retention `CHECK_RETENTION_DAYS` (365, D46), daily, latest check per endpoint kept,
+      unused certificates and chains removed. Verified: `test_retention_keeps_latest_and_removes_unused_certificates`.
+- [x] API: `GET /api/endpoints/<id>[?check=]`, `GET /api/endpoints/<id>/checks?limit=&before=`;
+      downloads per check: `/endpoints/<id>/checks/<check>/certs/<SHA-256>.{pem,cer}`,
+      `/endpoints/<id>/checks/<check>/chain/{presented,verified}.{pem,p7b,zip}` with
+      `Content-Disposition: attachment`, file names host + role + fingerprint prefix; a check
+      of another endpoint is `404`. Verified: `test_web_details.py`.
+- [x] UI: endpoint page `/endpoints/<id>` linked from the host: summary, leaf, both chains
+      with per-certificate and whole-chain downloads, trust status, history (50 per page,
+      "Show more", a click opens that check); ✓/✗ next to days left in the table. Verified:
+      headless Chrome on seeded data (trusted, untrusted, hostname mismatch, failed, 60-check
+      history with a renewal and an outage): all 16 download links `200`, no console errors.
+- [~] Manual check against real hosts on the owner's host (migration `002` with a backup,
+      trust of the 11 public hosts). Pending.
 
 ## Phase 6 — Alerts and reliability
 
@@ -383,7 +393,9 @@ one question round, one real-host check). Most items were built in Phase 2 (2c�
       as a breaking change in CHANGELOG); `docs/metrics.md` with example Prometheus alert rules
       (e.g. `ssl_cert_not_after_timestamp_seconds - time() < 14 * 86400`, stale worker heartbeat).
 - [ ] Business events (architecture §11); version in UI, metrics and first log line.
-- [ ] Worker heartbeat visible in UI (warning when stale).
+- [~] Worker heartbeat visible in UI: a red banner on both pages when the heartbeat is older
+      than 3 minutes or missing (age computed by web, not the browser clock). Verified in
+      headless Chrome (missing heartbeat). Pending: real host (stop the worker for 3+ min).
 
 ## Phase 8 — Release pipeline → v1.0.0 (MVP)
 
