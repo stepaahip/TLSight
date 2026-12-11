@@ -140,8 +140,24 @@ Results are deleted by web after it serves them, and by the worker after `RESULT
 requests too and answers `429` when the queue is full. Both directories are created by the
 worker with mode 0750 (web and worker run as the same UID 10001).
 
-API flow: `POST /api/...` → `202 {"request_id": ...}` → UI polls `GET /api/requests/<id>` until
-the result arrives or times out.
+API (web, step 2f). Reads come from the database; every action writes a request file and
+answers `202 {"request_id"}`; the UI polls `GET /api/requests/<id>` (`202 {"status":
+"pending"}` until the result, then `200` with the result, served once), 30 s timeout (D41).
+
+| Method and path | Action / response |
+|---|---|
+| `GET /api/endpoints` | endpoints with the latest check, alert state, worker status |
+| `POST /api/endpoints` `{host, port?, connect_ip?}` | `add_endpoint` (port 443 by default, empty `connect_ip` = none) |
+| `PATCH /api/endpoints/<id>` `{enabled}` | `update_endpoint` |
+| `DELETE /api/endpoints/<id>` | `delete_endpoint` |
+| `POST /api/endpoints/<id>/check` | `check_endpoint` |
+| `POST /api/check` `{host, port?, connect_ip?}` | `adhoc_check` (API only, D41) |
+| `POST /api/test-email` | `send_test_email` (temporary UI button, D41) |
+| `GET /api/requests/<id>` | result polling |
+| `GET /metrics`, `GET /health` | metrics (§11); `200` or `503` when the DB is not readable |
+
+State-changing requests need `X-Requested-By: ssl-monitor` (`403` otherwise) and a JSON body
+(`415`); bodies over 4 KiB get `413`; a full queue `429`; a missing `ipc` directory `503`.
 
 ## 6. Target policy (SSRF control, worker side)
 
@@ -214,7 +230,7 @@ the SQLite backup API to `/data/backups/` and keeps the last 5. Timestamps are U
 | Table | Purpose |
 |---|---|
 | `endpoints` | `id` (stable PK, never renumbered), `host` (lower-case, no trailing dot), `port`, `connect_ip`, `enabled`, timestamps; unique `(host, port, connect_ip)` |
-| `checks` | one row per check: trigger (`scheduled`/`manual`), `ok` + `error`, `connected_ip` (address actually used), duration, validity (`not_before_utc`, `not_after_utc`; days left are computed on read, never stored), identity fields, `trust_status`, `details_json`; FK → endpoints `ON DELETE CASCADE` |
+| `checks` | one row per check: trigger (`scheduled`/`manual`), `ok` + `error`, `connected_ip` (address actually used), `resolved_ips_json` (all DNS addresses, D39), duration, validity (`not_before_utc`, `not_after_utc`; days left are computed on read, never stored), identity fields, `trust_status`, `details_json`; FK → endpoints `ON DELETE CASCADE` |
 | `certificates` | raw DER per distinct certificate, keyed by SHA-256 fingerprint (downloads, roadmap D25) |
 | `check_certificates` | which certificates a check saw: chain kind (`presented`/`verified`), position; FK cascade from `checks` |
 | `chain_bundles` | PKCS#7 per distinct chain, built by the worker (web has no `cryptography`) |

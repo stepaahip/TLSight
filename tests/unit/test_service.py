@@ -29,7 +29,7 @@ class FakeChecker:
     def __call__(self, host, port, connect_ip, policy, timeouts):
         self.calls.append(host)
         if self.fail:
-            return CheckResult(False, "Connection timed out", "192.0.2.1", 5)
+            return CheckResult(False, "Connection timed out", "192.0.2.1", 5, None, ("192.0.2.1",))
         # Same certificate for the same (host, days): a real host serves a stable cert.
         key = (host, self.days)
         if key not in self._leaves:
@@ -42,7 +42,7 @@ class FakeChecker:
                 )
             )
         leaf = self._leaves[key]
-        return CheckResult(True, None, "192.0.2.1", 7, leaf)
+        return CheckResult(True, None, "192.0.2.1", 7, leaf, ("192.0.2.1", "2001:db8::1"))
 
 
 class FakeSender:
@@ -92,10 +92,11 @@ def test_cycle_checks_only_enabled_endpoints(db, worker):
 
     assert worker.run_cycle() == 1
     assert worker.check.calls == ["a.test"]
-    [(ok, ip, not_after, trigger)] = rows(
-        db, "SELECT ok, connected_ip, not_after_utc, trigger FROM checks"
+    [(ok, ip, resolved, not_after, trigger)] = rows(
+        db, "SELECT ok, connected_ip, resolved_ips_json, not_after_utc, trigger FROM checks"
     )
     assert (ok, ip, trigger) == (1, "192.0.2.1", "scheduled")
+    assert resolved == '["192.0.2.1", "2001:db8::1"]'
     assert not_after.endswith("Z")
     [(finished, checked)] = rows(
         db, "SELECT last_cycle_finished_at, last_cycle_checked FROM worker_status"

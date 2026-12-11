@@ -57,6 +57,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   add, enable/disable, delete, check, ad hoc check and test email requests with strict
   validation; a new endpoint is checked at once; requests are answered during a running
   cycle.
+- New web (step 2f, not served yet; the switch is step 2g): read-only database, actions sent to
+  the worker with progress per row, On/Off per endpoint (disabled rows greyed out), warning
+  sign with the error on hover, resolved IP addresses with the one used in bold, temporary
+  "Send test email" button, own stylesheet (no Bootstrap, no CDN), strict Content Security
+  Policy, `/metrics` without `prometheus_client`. Each check stores all addresses DNS
+  returned.
 - `scripts/dev.sh`: lint and tests in a throwaway Python 3.14 container.
 - Tooling: `pyproject.toml` (ruff with bandit rules, pytest, coverage),
   `requirements/{web,worker,dev}.in` with hashed lock files.

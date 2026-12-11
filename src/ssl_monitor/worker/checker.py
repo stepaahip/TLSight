@@ -33,13 +33,18 @@ class Timeouts:
 
 @dataclass(frozen=True, slots=True)
 class CheckResult:
-    """`ok` with `leaf`, or not `ok` with a short user-facing `error`."""
+    """`ok` with `leaf`, or not `ok` with a short user-facing `error`.
+
+    `resolved_ips`: every address DNS returned, in order (D39); None when no DNS lookup was
+    made (manual `connect_ip`, IP literal host) or it failed or was denied.
+    """
 
     ok: bool
     error: str | None
     connected_ip: str | None
     duration_ms: int
     leaf: LeafInfo | None = None
+    resolved_ips: tuple[str, ...] | None = None
 
 
 class _Unreachable(Exception):
@@ -148,9 +153,13 @@ def run_check(
 
     try:
         target = resolve_target(host, port, connect_ip, policy, resolver=resolver)
-        address, leaf = fetch(target, timeouts)
     except (TargetDenied, OSError) as exc:  # policy or DNS: nothing was connected
         return CheckResult(False, describe_error(exc), None, elapsed())
+    resolved = target.addresses if not connect_ip and target.sni is not None else None
+    try:
+        address, leaf = fetch(target, timeouts)
     except FetchError as exc:
-        return CheckResult(False, describe_error(exc.cause), exc.connected_ip or None, elapsed())
-    return CheckResult(True, None, address, elapsed(), leaf)
+        return CheckResult(
+            False, describe_error(exc.cause), exc.connected_ip or None, elapsed(), None, resolved
+        )
+    return CheckResult(True, None, address, elapsed(), leaf, resolved)

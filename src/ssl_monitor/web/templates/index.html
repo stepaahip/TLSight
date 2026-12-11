@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SSL Monitor</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+<main class="container">
+  <header class="page-header">
+    <h1>SSL Expiry Monitor</h1>
+    <div class="header-side">
+      <div class="muted small" id="appVersion">{{ app_version }}</div>
+      <div class="muted" id="statusText">loading…</div>
+      <div class="muted small" id="workerText"></div>
+      <!-- Temporary (D41): removed after the SMTP setup is confirmed. -->
+      <button type="button" class="btn btn-outline btn-sm" id="testEmailBtn">Send test email</button>
+    </div>
+  </header>
+
+  <div id="message" class="message" role="status" hidden>
+    <span id="messageText"></span>
+    <button type="button" class="message-close" id="messageClose" aria-label="Close">×</button>
+  </div>
+
+  <section class="card">
+    <form id="addForm" class="add-form" autocomplete="off">
+      <label class="field field-host">
+        <span>Host</span>
+        <input id="hostInput" class="input" placeholder="example.com" maxlength="255" required>
+      </label>
+      <label class="field field-port">
+        <span>Port</span>
+        <input id="portInput" class="input" value="443" inputmode="numeric" maxlength="5">
+      </label>
+      <label class="field field-ip">
+        <span>Connect IP (optional)</span>
+        <input id="ipInput" class="input" placeholder="1.2.3.4" maxlength="45">
+      </label>
+      <button type="submit" class="btn btn-primary" id="addBtn">Add</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <input id="searchInput" type="search" class="input input-sm search"
+           placeholder="Search host, IP, subject, issuer, error…" aria-label="Search">
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+        <tr>
+          <th>#</th>
+          <th><button type="button" class="sort-btn" data-sort="host">Host</button></th>
+          <th><button type="button" class="sort-btn" data-sort="port">Port</button></th>
+          <th><button type="button" class="sort-btn" data-sort="connect_ip">Connect IP</button></th>
+          <th><button type="button" class="sort-btn" data-sort="days">Days left</button></th>
+          <th>Last checked (UTC)</th>
+          <th>Subject</th>
+          <th>Issuer</th>
+          <th>Enabled</th>
+          <th>Actions</th>
+        </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div id="emptyText" class="muted small" hidden>No endpoints match the search.</div>
+  </section>
+</main>
+
+<button type="button" id="toTop" class="btn btn-secondary to-top" aria-label="Back to top">↑ Top</button>
+</body>
+</html>

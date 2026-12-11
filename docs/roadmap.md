@@ -48,6 +48,9 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D36 (2026-12-09) | Error alert by email after `ALERT_ERROR_AFTER_FAILURES` (3) consecutive failed checks; in the UI a yellow warning triangle in the row when the last check failed, the reason on hover | Unreadable certificates must not go unnoticed |
 | D37 (2026-12-09) | Alert emails in English | Owner preference |
 | D38 (2026-12-09) | Enable/disable per endpoint: an On/Off button pair in each row, the current state shown as the active button; new endpoints are enabled; a disabled endpoint stays listed with the whole row greyed out, is not checked on schedule, sends no alerts, and its Run button is inactive | Owner request |
+| D39 (2026-12-10) | Each check stores every address the host resolved to (`checks.resolved_ips_json`). UI Connect IP column: a manual `connect_ip` as plain text; otherwise the resolved addresses of the last check in small grey text, the one connected to in bold, the first 3 shown and `+N` with the full list on hover; `—` when DNS failed or the host is an IP | Owner request: see which servers answer behind a name |
+| D40 (2026-12-10) | Own small stylesheet instead of Bootstrap (no vendored framework, no CDN) | Owner decision: no third-party UI code; CSP `default-src 'self'` |
+| D41 (2026-12-10) | New web UI: native `title` tooltips (no JS library); temporary "Send test email" button in the header (removed later); ad hoc check stays API only (endpoint page in Phase 5); a row shows "working…" until the worker answers, 30 s timeout → "worker did not answer"; table auto-refresh every 60 s; delete asks for confirmation | Owner decisions for step 2f |
 | D29 (2026-12-08) | Basic target policy moves from Phase 4 into Phase 2 step 2c: ports `ALLOWED_PORTS` (443, 8443), loopback/link-local/multicast/reserved always denied, private ranges denied except `ALLOWED_PRIVATE_NETWORKS` (D23). DNS is resolved fresh on **every** check; the worker connects to the address it has just validated (no second lookup), so DNS changes are followed | Without it the worker would be an open SSRF proxy once it is the only component with network |
 | D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
@@ -202,14 +205,34 @@ protocol · 2f new web · 2g Compose switch, remove `app/`, real-host check.
       temp DB), coverage `ipc` 98 %, `requests` 96 %; smoke run of the worker process with
       requests submitted from a second process (not_found, denied port and private
       `connect_ip`, SMTP not configured, bad file name dropped), SIGTERM → exit 0.
-- [ ] UI keeps D24 and D26 (friendly errors, version, UTC timestamp format, back-to-top,
-      duplicate message with the existing row highlighted, search, sorting).
+- [x] 2f: new web `src/ssl_monitor/web` (D40, D41): app factory, `wsgi:app` for Gunicorn,
+      `queries.py` (read-only, latest check per endpoint, days left computed on read, D32),
+      `metrics.py` (text exposition without `prometheus_client`, unknown values absent,
+      disabled endpoints not exported). UI keeps D24 and D26 (friendly errors, version, UTC
+      timestamp format, back-to-top, duplicate message with the existing row highlighted,
+      search, sorting); adds D36 (yellow ⚠ with the reason on hover), D38 (On/Off pair, grey
+      row, Run inactive), D39 (resolved addresses, the connected one bold, first 3 + `+N`),
+      temporary "Send test email". Own stylesheet, scripts only from `/static`, DOM built with
+      `textContent`. Security: `TRUSTED_HOSTS`, `X-Requested-By: ssl-monitor` on POST/PATCH/
+      DELETE, JSON only, body ≤ 4 KiB, CSP `default-src 'none'` + `'self'` scripts/styles, no
+      inline code, security headers, `no-store` on API. Verified: 331 tests pass (API, request
+      files per action, header/host/body refusals, 429, 503, polling, metrics, import isolation
+      by AST and in a fresh interpreter, end-to-end web → worker → web), coverage web 97–100 %;
+      worker + Gunicorn (`workers=1`, gthread) in `python:3.14-slim` with seeded data: headless
+      Chrome screenshot (all row states), no console errors or CSP violations, every action
+      over HTTP (denied, exists, on/off, delete, not_found, SMTP not configured), 403 without
+      the header, 400 for a foreign Host. The owner's browser check is part of 2g.
+
 - [x] `add_endpoint` request: duplicate → result `exists` with the existing id (worker side,
       unique index authoritative). Verified: test with case and trailing-dot variants.
-- [ ] Web: DB opened `file:/data/app.db?mode=ro`; add/delete/enable/run/ad hoc check/test email
-      become requests; `202` + polling; UI shows pending state.
-- [ ] Integration test: web reads while worker writes; read-only mount works with `DELETE`
-      journal mode (`SQLITE_BUSY` handled).
+- [x] Web: DB opened with `mode=ro` (`common.db.connect_ro`); add/delete/enable/run/ad hoc
+      check/test email become requests; `202` + polling; UI shows "working…" per row with a
+      30 s timeout (D41). Verified: tests and the HTTP run above.
+
+- [~] Integration test: web reads while worker writes (end-to-end test on one DB, done);
+      read-only bind mount with `DELETE` journal mode: tested on a read-only directory (2b),
+      the real `:ro` volume is checked in 2g. A locked DB answers `503`, not a crash.
+
 - [~] SMTP password from secret file (D9), SMTP settings from env, nothing in the DB: done in
       the worker (2d). Pending: remove Fernet and `FERNET_KEY` with `app/` (2g).
 - [ ] Rename `SCHED_INTERVAL_SECONDS` → `CHECK_INTERVAL_SECONDS` (no compatibility: no

@@ -23,6 +23,7 @@ CREATE TABLE checks (
   ok                  INTEGER NOT NULL CHECK (ok IN (0, 1)),
   error               TEXT    NULL,
   connected_ip        TEXT    NULL,   -- address actually used (DNS changes are visible)
+  resolved_ips_json   TEXT    NULL,   -- JSON array of all DNS addresses, NULL without lookup (D39)
   duration_ms         INTEGER NULL CHECK (duration_ms IS NULL OR duration_ms >= 0),
   not_before_utc      TEXT    NULL,
   not_after_utc       TEXT    NULL,   -- days left are computed on read, never stored

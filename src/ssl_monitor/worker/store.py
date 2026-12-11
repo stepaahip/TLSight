@@ -44,9 +44,9 @@ def insert_check(
     leaf = r.leaf
     cur = conn.execute(
         "INSERT INTO checks (endpoint_id, checked_at, trigger, ok, error, connected_ip,"
-        " duration_ms, not_before_utc, not_after_utc, subject, issuer, serial_hex,"
-        " fingerprint_sha256, san_dns_json)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " resolved_ips_json, duration_ms, not_before_utc, not_after_utc, subject, issuer,"
+        " serial_hex, fingerprint_sha256, san_dns_json)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             endpoint_id,
             checked_at,
@@ -54,6 +54,7 @@ def insert_check(
             int(r.ok),
             r.error,
             r.connected_ip,
+            json.dumps(list(r.resolved_ips)) if r.resolved_ips is not None else None,
             r.duration_ms,
             to_iso(leaf.not_before_utc) if leaf else None,
             to_iso(leaf.not_after_utc) if leaf else None,

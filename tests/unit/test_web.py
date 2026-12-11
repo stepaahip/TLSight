@@ -1,0 +1,392 @@
+"""New web: read-only API, request files, security headers, metrics, isolation."""
+
+import ast
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from ssl_monitor.common import ipc
+from ssl_monitor.common.clock import utc_now
+from ssl_monitor.common.config import WebConfig, WorkerConfig
+from ssl_monitor.common.db import connect_rw
+from ssl_monitor.common.version import BuildInfo
+from ssl_monitor.web import metrics
+from ssl_monitor.web.app import create_app
+from ssl_monitor.worker import store
+from ssl_monitor.worker.migrate import migrate
+from ssl_monitor.worker.requests import RequestProcessor
+from ssl_monitor.worker.service import Worker
+from tests.unit.test_service import SMTP, FakeChecker, FakeSender, add
+
+WEB_SRC = Path(__file__).parents[2] / "src" / "ssl_monitor" / "web"
+H = {"X-Requested-By": "ssl-monitor"}
+
+
+@pytest.fixture
+def env(tmp_path):
+    db = str(tmp_path / "app.db")
+    migrate(db)
+    with connect_rw(db) as conn:
+        store.record_start(conn, "2026-12-10T00:00:00Z", "0.2.0-dev", None)
+    ipc_dir = tmp_path / "ipc"
+    ipc.ensure_dirs(ipc_dir)
+    config = WebConfig(db_path=db, ipc_dir=str(ipc_dir), trusted_hosts=("localhost",))
+    app = create_app(config, configure_logging=False)
+    return app.test_client(), db, ipc_dir
+
+
+def pending_requests(ipc_dir):
+    files = sorted(ipc.requests_dir(ipc_dir).glob("*.json"))
+    return [json.loads(f.read_bytes()) for f in files]
+
+
+def insert_check(db, endpoint_id, **values):
+    row = {
+        "checked_at": "2026-12-10T01:02:03Z",
+        "trigger": "scheduled",
+        "ok": 1,
+        "error": None,
+        "connected_ip": "192.0.2.2",
+        "resolved_ips_json": '["192.0.2.1", "192.0.2.2"]',
+        "not_after_utc": "2099-01-01T00:00:00Z",
+        "subject": "CN=a.test",
+        "issuer": "CN=CA",
+    } | values
+    with connect_rw(db) as conn:
+        conn.execute(
+            "INSERT INTO checks (endpoint_id, checked_at, trigger, ok, error, connected_ip,"
+            " resolved_ips_json, not_after_utc, subject, issuer)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (endpoint_id, *row.values()),
+        )
+
+
+# -- pages and headers -------------------------------------------------------------------
+
+
+def test_index_has_csp_and_no_inline_code(env):
+    client, _, _ = env
+
+    r = client.get("/")
+
+    assert r.status_code == 200
+    assert "script-src 'self'" in r.headers["Content-Security-Policy"]
+    assert r.headers["X-Frame-Options"] == "DENY"
+    html = r.get_data(as_text=True)
+    assert "v0.2.0-dev" in html
+    assert re.search(r"<script(?![^>]*\bsrc=)", html) is None
+    assert "<style" not in html
+    assert " style=" not in html
+    assert " onclick=" not in html
+
+
+def test_static_files_served(env):
+    client, _, _ = env
+    for name in ("app.js", "app.css"):
+        with client.get(f"/static/{name}") as r:
+            assert r.status_code == 200
+            assert "Content-Security-Policy" in r.headers
+
+
+def test_no_external_resources():
+    for path in (WEB_SRC / "templates" / "index.html", WEB_SRC / "static" / "app.css"):
+        assert "http://" not in path.read_text()
+        assert "https://" not in path.read_text()
+    assert ".innerHTML" not in (WEB_SRC / "static" / "app.js").read_text()
+
+
+def test_untrusted_host_is_refused(env):
+    client, _, _ = env
+    assert client.get("/", headers={"Host": "evil.example"}).status_code == 400
+
+
+def test_health(env, tmp_path):
+    client, _, _ = env
+    r = client.get("/health")
+    assert (r.status_code, r.json["status"]) == (200, "ok")
+    assert r.headers["Cache-Control"] == "no-store"
+
+    missing = WebConfig(db_path=str(tmp_path / "none.db"), trusted_hosts=("localhost",))
+    r = create_app(missing, configure_logging=False).test_client().get("/health")
+    assert r.status_code == 503
+
+
+# -- read API ----------------------------------------------------------------------------
+
+
+def test_list_endpoints(env):
+    client, db, _ = env
+    first = add(db, "a.test")
+    second = add(db, "b.test", enabled=False)
+    insert_check(db, first)
+    insert_check(db, first, checked_at="2026-12-10T02:00:00Z", not_after_utc="2026-12-01T00:00:00Z")
+    insert_check(
+        db,
+        second,
+        ok=0,
+        error="Connection refused",
+        not_after_utc=None,
+        subject=None,
+        issuer=None,
+        resolved_ips_json=None,
+    )
+
+    data = client.get("/api/endpoints").json
+
+    a, b = data["endpoints"]
+    assert a["id"] == first
+    assert a["last_checked_at"] == "2026-12-10T02:00:00Z"  # latest check
+    assert a["last_ok"] is True
+    assert a["days_left"] < 0
+    assert a["resolved_ips"] == ["192.0.2.1", "192.0.2.2"]
+    assert a["connected_ip"] == "192.0.2.2"
+    assert (b["enabled"], b["last_ok"], b["last_error"]) == (False, False, "Connection refused")
+    assert (b["days_left"], b["resolved_ips"], b["subject"]) == (None, None, None)
+    assert data["worker"]["version"] == "0.2.0-dev"
+
+
+def test_never_checked_endpoint(env):
+    client, db, _ = env
+    add(db, "a.test")
+
+    [ep] = client.get("/api/endpoints").json["endpoints"]
+
+    assert (ep["last_checked_at"], ep["last_ok"], ep["days_left"]) == (None, None, None)
+
+
+# -- actions become request files ----------------------------------------------------------
+
+
+def test_add_writes_request(env):
+    client, _, ipc_dir = env
+
+    r = client.post("/api/endpoints", json={"host": "  a.test ", "connect_ip": " "}, headers=H)
+
+    assert r.status_code == 202
+    [req] = pending_requests(ipc_dir)
+    assert req["id"] == r.json["request_id"]
+    assert (req["action"], req["params"]) == ("add_endpoint", {"host": "a.test", "port": 443})
+
+
+@pytest.mark.parametrize(
+    ("method", "url", "body", "action", "params"),
+    [
+        (
+            "patch",
+            "/api/endpoints/3",
+            {"enabled": False},
+            "update_endpoint",
+            {"endpoint_id": 3, "enabled": False},
+        ),
+        ("delete", "/api/endpoints/3", None, "delete_endpoint", {"endpoint_id": 3}),
+        ("post", "/api/endpoints/3/check", None, "check_endpoint", {"endpoint_id": 3}),
+        (
+            "post",
+            "/api/check",
+            {"host": "a.test", "port": 8443, "connect_ip": "192.0.2.1"},
+            "adhoc_check",
+            {"host": "a.test", "port": 8443, "connect_ip": "192.0.2.1"},
+        ),
+        ("post", "/api/test-email", None, "send_test_email", {}),
+    ],
+)
+def test_actions_write_requests(env, method, url, body, action, params):
+    client, _, ipc_dir = env
+
+    r = getattr(client, method)(url, json=body, headers=H)
+
+    assert r.status_code == 202
+    [req] = pending_requests(ipc_dir)
+    assert (req["action"], req["params"]) == (action, params)
+
+
+def test_state_change_needs_header(env):
+    client, _, ipc_dir = env
+
+    for method, url in [
+        ("post", "/api/endpoints"),
+        ("delete", "/api/endpoints/1"),
+        ("patch", "/api/endpoints/1"),
+        ("post", "/api/test-email"),
+    ]:
+        r = getattr(client, method)(url, json={"host": "a.test"})
+        assert r.status_code == 403
+        assert "X-Requested-By" in r.json["error"]
+    r = client.post("/api/test-email", headers={"X-Requested-By": "other"})
+    assert r.status_code == 403
+    assert pending_requests(ipc_dir) == []
+
+
+@pytest.mark.parametrize(
+    ("method", "url", "kwargs", "status", "error"),
+    [
+        ("post", "/api/endpoints", {"json": {"host": "a", "port": "443"}}, 400, "integer"),
+        ("post", "/api/endpoints", {"json": {"host": "a", "x": 1}}, 400, "unknown fields: x"),
+        ("post", "/api/endpoints", {"json": ["a"]}, 400, "JSON object"),
+        ("post", "/api/endpoints", {"json": {"host": ""}}, 400, "non-empty"),
+        ("post", "/api/endpoints", {"data": "host=a"}, 415, "application/json"),
+        ("patch", "/api/endpoints/1", {"json": {"enabled": "yes"}}, 400, "true or false"),
+        ("patch", "/api/endpoints/1", {"json": {"enabled": True, "x": 1}}, 400, "enabled"),
+        ("post", "/api/endpoints/0/check", {}, 400, "positive integer"),
+        ("post", "/api/endpoints", {"json": {"host": "a" * 5000}}, 413, ""),
+        ("get", "/api/nothing", {}, 404, ""),
+    ],
+)
+def test_bad_requests(env, method, url, kwargs, status, error):
+    client, _, ipc_dir = env
+
+    r = getattr(client, method)(url, headers=H, **kwargs)
+
+    assert r.status_code == status
+    assert error in r.json["error"]
+    assert pending_requests(ipc_dir) == []
+
+
+def test_queue_full(env):
+    client, _, _ = env
+    for _ in range(20):
+        assert client.post("/api/test-email", headers=H).status_code == 202
+
+    r = client.post("/api/test-email", headers=H)
+
+    assert r.status_code == 429
+
+
+def test_ipc_missing_is_503(env, tmp_path):
+    _, db, _ = env
+    config = WebConfig(db_path=db, ipc_dir=str(tmp_path / "nope"), trusted_hosts=("localhost",))
+    client = create_app(config, configure_logging=False).test_client()
+
+    assert client.post("/api/test-email", headers=H).status_code == 503
+
+
+def test_poll_result(env):
+    client, _, ipc_dir = env
+    request_id = client.post("/api/test-email", headers=H).json["request_id"]
+
+    assert client.get("/api/requests/not-a-uuid").status_code == 400
+    r = client.get(f"/api/requests/{request_id}")
+    assert (r.status_code, r.json) == (202, {"status": "pending"})
+
+    ipc.write_result(ipc_dir, request_id, "send_test_email", "ok", now=utc_now())
+    r = client.get(f"/api/requests/{request_id}")
+    assert (r.status_code, r.json["status"]) == (200, "ok")
+    assert client.get(f"/api/requests/{request_id}").status_code == 202  # served once
+
+
+def test_web_and_worker_end_to_end(env):
+    """UI flow: add → worker processes → poll → list shows the endpoint with its check."""
+    client, db, ipc_dir = env
+    worker = Worker(
+        WorkerConfig(db_path=db, ipc_dir=str(ipc_dir), smtp=SMTP),
+        check=FakeChecker(),
+        send=FakeSender(),
+    )
+    processor = RequestProcessor(worker)
+
+    request_id = client.post("/api/endpoints", json={"host": "a.test"}, headers=H).json[
+        "request_id"
+    ]
+    processor.process()
+    result = client.get(f"/api/requests/{request_id}").json
+    assert result["status"] == "ok"
+
+    again = client.post("/api/endpoints", json={"host": "A.TEST."}, headers=H).json["request_id"]
+    processor.process()
+    assert client.get(f"/api/requests/{again}").json["status"] == "exists"
+
+    [ep] = client.get("/api/endpoints").json["endpoints"]
+    assert (ep["id"], ep["host"], ep["last_ok"], ep["days_left"]) == (
+        result["data"]["endpoint_id"],
+        "a.test",
+        True,
+        90,
+    )
+    assert ep["resolved_ips"] == ["192.0.2.1", "2001:db8::1"]
+
+
+# -- metrics -----------------------------------------------------------------------------
+
+
+def test_metrics_endpoint(env):
+    client, db, _ = env
+    first = add(db, "a.test")
+    add(db, "b.test", enabled=False)
+    add(db, "never.test")
+    insert_check(db, first)
+
+    r = client.get("/metrics")
+
+    assert r.status_code == 200
+    assert r.headers["Content-Type"].startswith("text/plain; version=0.0.4")
+    text = r.get_data(as_text=True)
+    labels = f'endpoint_id="{first}",host="a.test",port="443",connect_ip=""'
+    assert f"ssl_check_success{{{labels}}} 1" in text
+    assert f"ssl_cert_not_after_timestamp_seconds{{{labels}}} 4070908800" in text
+    assert 'ssl_monitor_endpoints{state="disabled"} 1' in text
+    assert 'ssl_monitor_endpoints{state="enabled"} 2' in text
+    assert "b.test" not in text  # disabled endpoints are not exported
+    assert "never.test" not in text  # unknown values are absent
+    assert "ssl_monitor_worker_heartbeat_timestamp_seconds " in text
+    assert 'ssl_monitor_build_info{component="web",version="0.2.0-dev",commit=""} 1' in text
+
+
+def test_metrics_label_escaping():
+    ep = {
+        "id": 1,
+        "host": 'a"b\\c\nd',
+        "port": 443,
+        "connect_ip": None,
+        "enabled": True,
+        "last_checked_at": "2026-12-10T00:00:00Z",
+        "last_ok": False,
+        "not_after_utc": None,
+        "days_left": None,
+    }
+
+    text = metrics.render([ep], None, BuildInfo("1.0.0", "abc", None))
+
+    assert 'host="a\\"b\\\\c\\nd"' in text
+    assert "ssl_check_success" in text
+    assert "ssl_cert_days_left" not in text
+    assert "heartbeat" not in text
+
+
+# -- isolation (CLAUDE.md: web never imports network/TLS/SMTP code or the worker) ----------
+
+FORBIDDEN = {"socket", "ssl", "smtplib", "http.client", "urllib.request", "ssl_monitor.worker"}
+
+
+def test_web_sources_do_not_import_network_code():
+    for path in WEB_SRC.rglob("*.py"):
+        tree = ast.parse(path.read_text())
+        for node in ast.walk(tree):
+            names = []
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                names = [node.module]
+            for name in names:
+                assert not any(name == f or name.startswith(f + ".") for f in FORBIDDEN), (
+                    f"{path.name} imports {name}"
+                )
+
+
+def test_importing_web_does_not_load_worker_or_smtp():
+    code = (
+        "import sys, ssl_monitor.web.app, ssl_monitor.common.ipc;"
+        "print([m for m in sys.modules if m.startswith('ssl_monitor.worker') or m == 'smtplib'])"
+    )
+    out = subprocess.run(  # noqa: S603 - fixed interpreter and code, no user input
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "PYTHONPATH": str(WEB_SRC.parents[1])},
+    )
+    assert out.stdout.strip() == "[]"

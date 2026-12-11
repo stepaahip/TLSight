@@ -103,6 +103,7 @@ def test_run_check_denied_target_is_a_failed_result():
     assert result.error == "target denied: connect_ip 127.0.0.1 is loopback"
     assert result.connected_ip is None
     assert result.leaf is None
+    assert result.resolved_ips is None
 
 
 def test_run_check_dns_failure():
@@ -112,6 +113,7 @@ def test_run_check_dns_failure():
     result = run_check("nope.example", 443, None, TargetPolicy(), FAST, resolver=resolver)
 
     assert result.error == "DNS lookup failed: host not found"
+    assert result.resolved_ips is None
 
 
 def test_run_check_port_not_allowed():
@@ -166,6 +168,7 @@ def test_run_check_success_records_address(monkeypatch, tmp_path, key):
     assert result.connected_ip == "127.0.0.1"
     assert result.leaf.subject == "O=Test Org,CN=example.test"
     assert result.duration_ms >= 0
+    assert result.resolved_ips == ("93.184.215.14",)
 
 
 def test_run_check_unreachable_reports_address(unused_port, monkeypatch):
@@ -180,3 +183,13 @@ def test_run_check_unreachable_reports_address(unused_port, monkeypatch):
     assert result.ok is False
     assert result.error == "Connection refused (nothing listens on this port)"
     assert result.connected_ip == "127.0.0.1"
+    assert result.resolved_ips == ("93.184.215.14",)  # stored for failed checks too
+
+
+def test_run_check_manual_connect_ip_has_no_resolved_list(tmp_path, monkeypatch):
+    real_fetch = checker.fetch
+    monkeypatch.setattr(checker, "fetch", lambda t, to: real_fetch(local_target(1), to))
+
+    result = run_check("example.test", 443, "93.184.215.14", TargetPolicy(), FAST)
+
+    assert result.resolved_ips is None
