@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SSL Monitor</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script src="{{ url_for('static', filename='common.js') }}" defer></script>
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
 <body>
@@ -19,6 +20,8 @@
       <button type="button" class="btn btn-outline btn-sm" id="testEmailBtn">Send test email</button>
     </div>
   </header>
+
+  <div id="workerAlert" class="message error" role="alert" hidden></div>
 
   <div id="message" class="message" role="status" hidden>
     <span id="messageText"></span>

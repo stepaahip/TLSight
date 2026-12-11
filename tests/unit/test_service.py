@@ -158,14 +158,15 @@ def test_smtp_not_configured_fails_without_retry(db, worker):
     assert rows(db, "SELECT status, attempts FROM alerts_sent") == [("failed", 1)]
 
 
-def test_error_alert_after_three_failed_cycles(db, worker):
+def test_error_state_after_three_failed_cycles_without_email(db, worker):
+    """D45: failures are shown in the UI (alert state), never emailed."""
     add(db, "a.test")
     worker.check.fail = True
 
     for _ in range(4):
         worker.run_cycle()
 
-    assert worker.send.sent == ["[SSL] Check failing: a.test:443"]
+    assert worker.send.sent == []
     [(state, failures)] = rows(db, "SELECT state, consecutive_failures FROM alert_state")
     assert (state, failures) == ("error", 4)
     assert rows(db, "SELECT count(*) FROM checks WHERE ok = 0") == [(4,)]

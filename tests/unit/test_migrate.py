@@ -14,7 +14,20 @@ from ssl_monitor.worker.migrate import (
 )
 
 NOW = "2026-12-08T00:00:00Z"
-TABLES = {"endpoints", "checks", "alert_state", "alerts_sent", "worker_status", "schema_migrations"}
+TABLES = {
+    "endpoints",
+    "checks",
+    "alert_state",
+    "alerts_sent",
+    "worker_status",
+    "schema_migrations",
+    "certificates",
+    "chain_bundles",
+    "check_chains",
+    "check_certificates",
+}
+LATEST = len(load_migrations())
+NEXT = LATEST + 1
 
 
 @pytest.fixture
@@ -41,12 +54,24 @@ def _add_endpoint(path, host="example.test", port=443, connect_ip=None):
 
 
 def test_empty_db_to_latest(db_path):
-    assert migrate(db_path) == 1
+    assert migrate(db_path) == LATEST == 2
     assert _tables(db_path) == TABLES
     with connect_ro(db_path) as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
-        row = conn.execute("SELECT version, name FROM schema_migrations").fetchone()
-    assert tuple(row) == (1, "initial")
+        rows = conn.execute("SELECT version, name FROM schema_migrations ORDER BY version")
+        assert [tuple(r) for r in rows] == [(1, "initial"), (2, "certificates")]
+
+
+def test_upgrade_from_001_keeps_data_and_backs_up(db_path, tmp_path):
+    """The real host runs 001 with data (D46): 002 is applied after a backup."""
+    migrate(db_path, load_migrations()[:1])
+    endpoint_id = _add_endpoint(db_path)
+
+    assert migrate(db_path) == 2
+
+    with connect_ro(db_path) as conn:
+        assert conn.execute("SELECT id FROM endpoints").fetchone()[0] == endpoint_id
+    assert len(list((tmp_path / "backups").glob("app-*-v001.db"))) == 1
 
 
 def test_rerun_is_noop_and_makes_no_backup(db_path, tmp_path):
@@ -59,14 +84,14 @@ def test_rerun_is_noop_and_makes_no_backup(db_path, tmp_path):
 def test_new_migration_keeps_data_and_backs_up(db_path, tmp_path):
     migrate(db_path)
     endpoint_id = _add_endpoint(db_path)
-    extra = Migration(2, "add_note", "ALTER TABLE endpoints ADD COLUMN note TEXT NULL;")
+    extra = Migration(NEXT, "add_note", "ALTER TABLE endpoints ADD COLUMN note TEXT NULL;")
 
-    assert migrate(db_path, [*load_migrations(), extra]) == 2
+    assert migrate(db_path, [*load_migrations(), extra]) == NEXT
 
     with connect_ro(db_path) as conn:
         row = conn.execute("SELECT id, host, note FROM endpoints").fetchone()
     assert tuple(row) == (endpoint_id, "example.test", None)
-    backups = list((tmp_path / "backups").glob("app-*-v001.db"))
+    backups = list((tmp_path / "backups").glob(f"app-*-v{LATEST:03d}.db"))
     assert len(backups) == 1
     with sqlite3.connect(backups[0]) as conn:
         assert conn.execute("SELECT count(*) FROM endpoints").fetchone()[0] == 1
@@ -76,7 +101,7 @@ def test_new_migration_keeps_data_and_backs_up(db_path, tmp_path):
 def test_backups_are_rotated(db_path, tmp_path):
     migrate(db_path)
     migrations = load_migrations()
-    for version in range(2, 2 + BACKUPS_KEPT + 2):
+    for version in range(NEXT, NEXT + BACKUPS_KEPT + 2):
         migrations.append(
             Migration(version, f"t{version}", f"CREATE TABLE t{version} (id INTEGER);")
         )
@@ -90,14 +115,14 @@ def test_backups_are_rotated(db_path, tmp_path):
 
 def test_failed_migration_is_rolled_back(db_path):
     migrate(db_path)
-    bad = Migration(2, "bad", "CREATE TABLE t2 (id INTEGER);\nINSERT INTO nope VALUES (1);")
+    bad = Migration(NEXT, "bad", "CREATE TABLE t2 (id INTEGER);\nINSERT INTO nope VALUES (1);")
 
     with pytest.raises(sqlite3.OperationalError):
         migrate(db_path, [*load_migrations(), bad])
 
     assert "t2" not in _tables(db_path)
     with connect_ro(db_path) as conn:
-        assert conn.execute("SELECT max(version) FROM schema_migrations").fetchone()[0] == 1
+        assert conn.execute("SELECT max(version) FROM schema_migrations").fetchone()[0] == LATEST
 
 
 def test_changed_applied_migration_is_refused(db_path):
@@ -110,7 +135,8 @@ def test_changed_applied_migration_is_refused(db_path):
 
 
 def test_db_newer_than_code_is_refused(db_path):
-    migrate(db_path, [*load_migrations(), Migration(2, "future", "CREATE TABLE f (id INTEGER);")])
+    future = Migration(NEXT, "future", "CREATE TABLE f (id INTEGER);")
+    migrate(db_path, [*load_migrations(), future])
 
     with pytest.raises(MigrationError, match="newer than the code"):
         migrate(db_path)

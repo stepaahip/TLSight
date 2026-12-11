@@ -195,6 +195,7 @@ class WorkerConfig:
     result_ttl_seconds: int = 120
     max_pending_requests: int = 20
     max_endpoints: int = 1000
+    check_retention_days: int = 365
     docker_subnets: tuple[Network, ...] = ()
     alert_thresholds_days: tuple[int, ...] = DEFAULT_ALERT_THRESHOLDS_DAYS
     alert_error_after_failures: int = 3
@@ -318,6 +319,7 @@ def load_worker_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
         result_ttl_seconds=e.int("RESULT_TTL_SECONDS", 120, minimum=5, maximum=3600),
         max_pending_requests=e.int("MAX_PENDING_REQUESTS", 20, minimum=1, maximum=1000),
         max_endpoints=e.int("MAX_ENDPOINTS", 1000, minimum=1, maximum=100_000),
+        check_retention_days=e.int("CHECK_RETENTION_DAYS", 365, minimum=7, maximum=3650),
         docker_subnets=docker_subnets,
         alert_thresholds_days=tuple(sorted(set(thresholds), reverse=True)),
         alert_error_after_failures=e.int("ALERT_ERROR_AFTER_FAILURES", 3, minimum=1, maximum=100),

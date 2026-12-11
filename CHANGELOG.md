@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Trust status from a second, verifying handshake (system CA store, hostname check):
+  ✓ / ✗ next to days left with the reason on hover (shown only, not emailed).
+- Endpoint page (`/endpoints/<id>`, host in the table is a link): leaf details (serial,
+  fingerprint, key, signature, SAN, AIA/OCSP), presented and verified chain, downloads of each
+  certificate (PEM, DER) and of the chain (PEM bundle, PKCS#7, ZIP), check history (50 per
+  page, any check can be opened).
+- Migration `002`: raw certificates (deduplicated), chains, PKCS#7 per chain. The database is
+  backed up before it is applied.
+- `CHECK_RETENTION_DAYS` (365): older checks are deleted daily, the latest per endpoint is kept.
+- Warning banner when the worker heartbeat is older than 3 minutes.
+
+### Changed
+
+- Email only for certificate expiry (D45): no "Check failing" email any more; failures are
+  shown in the UI (warning sign) and metrics. "Recovered" is sent only after an expiry email.
+
+### Added
+
 - CSV import and export of endpoints (`host;port;connect_ip`, `;` or `,`, optional header,
   `#` comments; at most 500 rows and 64 KiB; format help on an ⓘ icon). Imported rows are
   added without waiting for checks; the worker checks new endpoints in the background and the

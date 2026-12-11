@@ -10,15 +10,16 @@ It also exports Prometheus metrics.
 > **No authentication yet.** The UI is published on `127.0.0.1` only. Do not expose it to a
 > network until the reverse proxy with authentication (roadmap, Phase 9) is in place.
 
-## Current state (v0.2.x)
+## Current state (v0.3.x)
 
 Three containers: **edge** (HAProxy, the only published port, `127.0.0.1:8080`), **web**
 (Flask UI and API, read-only database, no internet, no secrets) and **worker** (scheduled and
 on-demand checks every 12 hours by default, email alerts, the only database writer).
 Implemented: add, on/off, run, delete, CSV import and export, ad hoc check (API), search and
-sorting, duplicates refused, resolved addresses per check, alerts on thresholds 30/14/7/1 days, on expiry, on
-repeated check errors and on recovery, `/metrics`. Not yet: certificate details page, chain,
-trust status, history view (see the roadmap).
+sorting, duplicates refused, resolved addresses per check, email alerts on thresholds 30/14/7/1 days, on expiry
+and on recovery (check errors are shown in the UI), `/metrics`. A page per endpoint shows the
+certificate details, trust status, presented and verified chain (downloads in PEM, DER,
+PKCS#7, ZIP) and the check history.
 
 ## Features (target, see the roadmap for status)
 

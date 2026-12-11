@@ -45,7 +45,7 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D33 (2026-12-09) | If any address a host resolves to is denied, the whole check is refused (`target denied: <host> resolves to <ip>, which is <reason>`) | A forbidden address hidden among allowed ones is never reached |
 | D34 (2026-12-09) | Allowed addresses are tried in DNS order; an unreachable address moves on to the next; the address that answered is stored (`connected_ip`) | Hosts with several A/AAAA records, IPv6 without connectivity |
 | D35 (2026-12-09) | Until `v1.0.0` the whole schema lives in `001_initial.sql`, edited in place; after a schema change the dev DB is deleted (`docker compose down -v`; the worker refuses a changed migration). From `v1.0.0`: normal migrations `002+`, backup before each | No production data before v1.0; migrations protect alert state and history afterwards. Exception recorded in CLAUDE.md |
-| D36 (2026-12-09) | Error alert by email after `ALERT_ERROR_AFTER_FAILURES` (3) consecutive failed checks; in the UI a yellow warning triangle in the row when the last check failed, the reason on hover | Unreadable certificates must not go unnoticed |
+| D36 (2026-12-09, email part replaced by D45) | Error alert by email after `ALERT_ERROR_AFTER_FAILURES` (3) consecutive failed checks; in the UI a yellow warning triangle in the row when the last check failed, the reason on hover | Unreadable certificates must not go unnoticed |
 | D37 (2026-12-09) | Alert emails in English | Owner preference |
 | D38 (2026-12-09) | Enable/disable per endpoint: an On/Off button pair in each row, the current state shown as the active button; new endpoints are enabled; a disabled endpoint stays listed with the whole row greyed out, is not checked on schedule, sends no alerts, and its Run button is inactive | Owner request |
 | D39 (2026-12-10) | Each check stores every address the host resolved to (`checks.resolved_ips_json`). UI Connect IP column: a manual `connect_ip` as plain text; otherwise the resolved addresses of the last check in small grey text, the one connected to in bold, the first 3 shown and `+N` with the full list on hover; `—` when DNS failed or the host is an IP | Owner request: see which servers answer behind a name |
@@ -54,6 +54,8 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D42 (2026-12-11) | No copy of the target policy in web; the worker is the only place that applies it | The worker answers in under a second; a second copy would drift |
 | D43 (2026-12-11) | CSV import and export. Format `host;port;connect_ip` (port default 443, connect IP optional), `;` or `,`, optional header, `#` comments and empty lines skipped, at most 500 rows and 64 KiB; the rules are shown on an ⓘ icon. Imported rows are added without waiting for checks; the worker checks new endpoints in the background and the UI reports failed checks as they arrive. Manual Add still checks at once. Export: all endpoints in the same format | Owner request: a large list is added in seconds, not minutes |
 | D44 (2026-12-11) | Compose networks on fixed subnets `192.168.250.0/24` (app), `192.168.251.0/24` (frontend), `192.168.252.0/24` (egress), outside the D23 ranges; changeable in `.env` (`APP_SUBNET`, `FRONTEND_SUBNET`, `EGRESS_SUBNET`); the worker refuses to start when `ALLOWED_PRIVATE_NETWORKS` overlaps them | D23: allowing internal networks must never reach the project's own containers |
+| D45 (2026-12-11) | Email only for certificate expiry (thresholds, expired, and recovery after them). Check errors (D36's error email), trust status and everything else are shown in the UI only | Owner decision: mail is for expiry, the rest is in the frontend |
+| D46 (2026-12-11) | Phase 5 schema changes go into migration `002` (the D35 in-place edit of `001` is no longer used: the real host has data, incl. alert state). Trust status: system CA store only, no extra CA option; a mark next to days left (✓ / ✗ with the reason on hover), details on the endpoint page. Check history kept `CHECK_RETENTION_DAYS` (365) days, older checks deleted daily; the endpoint page shows the last 50 with "more". Single-label hosts are refused | Owner answers for batch 2 |
 | D29 (2026-12-08) | Basic target policy moves from Phase 4 into Phase 2 step 2c: ports `ALLOWED_PORTS` (443, 8443), loopback/link-local/multicast/reserved always denied, private ranges denied except `ALLOWED_PRIVATE_NETWORKS` (D23). DNS is resolved fresh on **every** check; the worker connects to the address it has just validated (no second lookup), so DNS changes are followed | Without it the worker would be an open SSRF proxy once it is the only component with network |
 | D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
@@ -345,25 +347,35 @@ one question round, one real-host check). Most items were built in Phase 2 (2c�
 
 ## Phase 5 — Certificate details (former P0)
 
-- [ ] Leaf details per architecture §7; finalise field names (`signature_hash` vs full
-      algorithm name — both stored).
-- [ ] Trust/hostname status with a second, verifying handshake; presented vs verified chain.
-- [ ] `details_json` written by the worker for scheduled, manual and ad hoc checks.
-- [ ] Raw certificates stored by the worker (D25): table `certificates` (DER, keyed and
-      deduplicated by SHA-256 fingerprint) and `check_certificates` (check, certificate,
-      chain kind `presented`/`verified`, position). PKCS#7 needs ASN.1 encoding: the worker
-      builds it with `cryptography` and stores it per distinct chain, so web stays without
-      `cryptography` (D13); PEM, DER, bundle and ZIP are built by web with the stdlib.
-- [ ] API: `GET /api/endpoints/<id>`, `GET /api/endpoints/<id>/checks?limit=` (history),
-      `GET /api/checks/<id>` (details); downloads
-      `GET /endpoints/<id>/certs/<fingerprint>.{pem,cer}`,
-      `GET /endpoints/<id>/chain/{presented,verified}.{pem,p7b,zip}` with
-      `Content-Disposition: attachment` and safe file names (host + fingerprint prefix).
-- [ ] UI: endpoint page `/endpoints/<id>` (D25), linked from the host in the table: summary,
-      leaf (fingerprint, key, signature, validity, serial, SAN), issuing CA, both chains with
-      per-certificate download buttons and "download all", trust status, history list.
-- [ ] Tests: generated RSA/EC/expired/self-signed/missing-intermediate certificates served by a
-      local TLS server in tests; manual check against real hosts.
+Branch `feature/phase5-details` (batch 2, owner answers D45, D46).
+
+- [x] Leaf details per architecture §7; field names final (`signature_hash` and
+      `signature_algorithm_name` both stored, plus `trust` and `self_issued`). Verified:
+      `test_details`.
+- [x] Trust/hostname status with a second, verifying handshake to the same address;
+      presented vs verified chain. Verified: `test_trust.py` (local root → intermediate → leaf:
+      trusted, hostname mismatch, missing intermediate, expired, unknown root, verifying
+      handshake failure).
+- [x] `details_json` written by the worker for scheduled and manual checks; ad hoc checks
+      return trust status and reason. Verified: `test_checks_store_trust_details_and_deduplicated_chains`.
+- [x] Raw certificates stored by the worker (D25), migration `002` (D46): `certificates`
+      (deduplicated by SHA-256), `chain_bundles` (PKCS#7 per distinct chain, built by the
+      worker), `check_chains`, `check_certificates`. Web builds PEM, bundle and ZIP with the
+      stdlib. Verified: storage tests, `test_upgrade_from_001_keeps_data_and_backs_up`.
+- [x] Retention `CHECK_RETENTION_DAYS` (365, D46), daily, latest check per endpoint kept,
+      unused certificates and chains removed. Verified: `test_retention_keeps_latest_and_removes_unused_certificates`.
+- [x] API: `GET /api/endpoints/<id>[?check=]`, `GET /api/endpoints/<id>/checks?limit=&before=`;
+      downloads per check: `/endpoints/<id>/checks/<check>/certs/<SHA-256>.{pem,cer}`,
+      `/endpoints/<id>/checks/<check>/chain/{presented,verified}.{pem,p7b,zip}` with
+      `Content-Disposition: attachment`, file names host + role + fingerprint prefix; a check
+      of another endpoint is `404`. Verified: `test_web_details.py`.
+- [x] UI: endpoint page `/endpoints/<id>` linked from the host: summary, leaf, both chains
+      with per-certificate and whole-chain downloads, trust status, history (50 per page,
+      "Show more", a click opens that check); ✓/✗ next to days left in the table. Verified:
+      headless Chrome on seeded data (trusted, untrusted, hostname mismatch, failed, 60-check
+      history with a renewal and an outage): all 16 download links `200`, no console errors.
+- [x] Manual check against real hosts on the owner's host (migration `002` with a backup,
+      trust of the 11 public hosts, page, downloads). Verified by the owner 2026-12-11.
 
 ## Phase 6 — Alerts and reliability
 
@@ -381,7 +393,9 @@ one question round, one real-host check). Most items were built in Phase 2 (2c�
       as a breaking change in CHANGELOG); `docs/metrics.md` with example Prometheus alert rules
       (e.g. `ssl_cert_not_after_timestamp_seconds - time() < 14 * 86400`, stale worker heartbeat).
 - [ ] Business events (architecture §11); version in UI, metrics and first log line.
-- [ ] Worker heartbeat visible in UI (warning when stale).
+- [x] Worker heartbeat visible in UI: a red banner on both pages when the heartbeat is older
+      than 3 minutes or missing (age computed by web, not the browser clock). Verified in
+      headless Chrome (missing heartbeat); owner's host: worker stopped for 3+ min (2026-12-11).
 
 ## Phase 8 — Release pipeline → v1.0.0 (MVP)
 

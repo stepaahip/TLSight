@@ -78,6 +78,8 @@ def summarize(result: CheckResult) -> dict[str, Any]:
         "fingerprint_sha256": leaf.fingerprint_sha256 if leaf else None,
         "san_dns": list(leaf.san_dns[:MAX_SAN_ITEMS]) if leaf else None,
         "san_dns_count": len(leaf.san_dns) if leaf else None,
+        "trust_status": result.trust.status if result.trust else None,
+        "trust_reason": _short(result.trust.reason) if result.trust else None,
     }
 
 

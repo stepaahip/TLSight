@@ -147,49 +147,68 @@ def test_describe_tls_error():
     assert describe_error(exc) == "TLS handshake failed: WRONG_VERSION_NUMBER"
 
 
+PUBLIC = "93.184.215.14"  # never contacted: connections are redirected to loopback
+
+
+def redirect(monkeypatch, port):
+    """Every connection of the checker goes to 127.0.0.1:<port> (the address is kept)."""
+    real = checker._connect
+    seen = []
+
+    def connect(address, _port, timeout):
+        seen.append(address)
+        return real("127.0.0.1", port, timeout)
+
+    monkeypatch.setattr(checker, "_connect", connect)
+    return seen
+
+
+def public_resolver(host, port, **kwargs):
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (PUBLIC, port))]
+
+
 def test_run_check_success_records_address(monkeypatch, tmp_path, key):
     """Public address from DNS (policy passes), then the local server answers."""
-
-    def resolver(host, port, **kwargs):
-        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", port))]
-
     with tls_server(tmp_path, key) as server:
-        real_fetch = checker.fetch
-
-        def fetch_locally(target, timeouts):
-            assert target.addresses == ("93.184.215.14",)
-            return real_fetch(local_target(server.port), timeouts)
-
-        monkeypatch.setattr(checker, "fetch", fetch_locally)
-        result = run_check("Example.test", 443, None, TargetPolicy(), FAST, resolver=resolver)
+        seen = redirect(monkeypatch, server.port)
+        result = run_check(
+            "Example.test", 443, None, TargetPolicy(), FAST, resolver=public_resolver
+        )
 
     assert result.ok is True
     assert result.error is None
-    assert result.connected_ip == "127.0.0.1"
+    assert result.connected_ip == PUBLIC
+    assert seen == [PUBLIC, PUBLIC]  # reading handshake, then verifying handshake
     assert result.leaf.subject == "O=Test Org,CN=example.test"
     assert result.duration_ms >= 0
-    assert result.resolved_ips == ("93.184.215.14",)
+    assert result.resolved_ips == (PUBLIC,)
+    # Self-signed: read, but not trusted (system store).
+    assert result.trust.status == "untrusted"
+    assert "self-signed" in result.trust.reason
+    assert [c.subject for c in result.presented_chain] == ["O=Test Org,CN=example.test"]
 
 
 def test_run_check_unreachable_reports_address(unused_port, monkeypatch):
-    real_fetch = checker.fetch
-    monkeypatch.setattr(checker, "fetch", lambda t, to: real_fetch(local_target(unused_port), to))
+    redirect(monkeypatch, unused_port)
 
-    def resolver(host, port, **kwargs):
-        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.215.14", port))]
-
-    result = run_check("example.test", 443, None, TargetPolicy(), FAST, resolver=resolver)
+    result = run_check("example.test", 443, None, TargetPolicy(), FAST, resolver=public_resolver)
 
     assert result.ok is False
     assert result.error == "Connection refused (nothing listens on this port)"
-    assert result.connected_ip == "127.0.0.1"
-    assert result.resolved_ips == ("93.184.215.14",)  # stored for failed checks too
+    assert result.connected_ip == PUBLIC
+    assert result.resolved_ips == (PUBLIC,)  # stored for failed checks too
+    assert result.trust is None
 
 
-def test_run_check_manual_connect_ip_has_no_resolved_list(tmp_path, monkeypatch):
-    real_fetch = checker.fetch
-    monkeypatch.setattr(checker, "fetch", lambda t, to: real_fetch(local_target(1), to))
+def test_run_check_manual_connect_ip_has_no_resolved_list(monkeypatch, unused_port):
+    redirect(monkeypatch, unused_port)
 
-    result = run_check("example.test", 443, "93.184.215.14", TargetPolicy(), FAST)
+    result = run_check("example.test", 443, PUBLIC, TargetPolicy(), FAST)
 
     assert result.resolved_ips is None
+
+
+def test_network_guard_blocks_real_addresses():
+    """conftest: a test that tries to leave loopback fails instead of reaching the internet."""
+    with socket.socket() as sock, pytest.raises(AssertionError, match="tests stay on loopback"):
+        sock.connect((PUBLIC, 443))

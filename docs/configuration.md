@@ -40,6 +40,7 @@ Web has no SMTP, network or secret settings by design.
 | Variable | Default | Notes |
 |---|---|---|
 | `CHECK_INTERVAL_SECONDS` | `43200` (12 h) | 60 s … 7 days (roadmap D27) |
+| `CHECK_RETENTION_DAYS` | `365` | check history kept, 7 … 3650 days; deleted once a day, each endpoint's latest check is kept; unused certificates go with it (D46) |
 | `RUN_ON_STARTUP` | `true` | check all endpoints right after start |
 | `CONNECT_TIMEOUT_SECONDS` | `5` | TCP connect, 1 … 60 |
 | `HANDSHAKE_TIMEOUT_SECONDS` | `5` | TLS handshake, 1 … 60 |
@@ -50,7 +51,7 @@ Web has no SMTP, network or secret settings by design.
 | `REQUEST_TTL_SECONDS` | `60` | older request files are rejected |
 | `RESULT_TTL_SECONDS` | `120` | unread result files are deleted after this |
 | `ALERT_THRESHOLDS_DAYS` | `30,14,7,1` | days before expiry (D16) |
-| `ALERT_ERROR_AFTER_FAILURES` | `3` | consecutive failed checks before an error alert |
+| `ALERT_ERROR_AFTER_FAILURES` | `3` | consecutive failed checks before the `error` state (shown in the UI and metrics; no email, D45) |
 
 ### SMTP
 

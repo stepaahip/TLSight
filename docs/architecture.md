@@ -177,6 +177,11 @@ answers `202 {"request_id"}`; the UI polls `GET /api/requests/<id>` (`202 {"stat
 | `POST /api/check` `{host, port?, connect_ip?}` | `adhoc_check` (API only, D41) |
 | `POST /api/test-email` | `send_test_email` (temporary UI button, D41) |
 | `GET /api/requests/<id>` | result polling |
+| `GET /endpoints/<id>` | endpoint page (Phase 5, D25): latest check, leaf details, both chains, history |
+| `GET /api/endpoints/<id>[?check=<check id>]` | the endpoint and its latest check (or one of its checks) with `details` and both chains |
+| `GET /api/endpoints/<id>/checks?limit=50&before=<check id>` | history, newest first, `limit` 1–200, `more` flag |
+| `GET /endpoints/<id>/checks/<check id>/certs/<SHA-256>.{pem,cer}` | one certificate of that check (only if the check belongs to the endpoint) |
+| `GET /endpoints/<id>/checks/<check id>/chain/{presented,verified}.{pem,p7b,zip}` | whole chain: PEM bundle, PKCS#7 (built by the worker), ZIP with every format |
 | `GET /metrics`, `GET /health` | metrics (§11); `200` or `503` when the DB is not readable |
 
 State-changing requests need `X-Requested-By: ssl-monitor` (`403` otherwise) and a JSON body
@@ -207,7 +212,7 @@ State-changing requests need `X-Requested-By: ssl-monitor` (`403` otherwise) and
 - Timeouts: connect 5 s, handshake 5 s. Peer certificate size capped.
 - The same policy applies to stored endpoints at check time, not only when they are added.
   A denied stored endpoint produces a failed check (`error="target denied: <reason>"`) that is
-  visible in the UI and metrics and counts toward the error alert; it is never skipped silently.
+  visible in the UI and metrics and counts toward the `error` state; it is never skipped silently.
 
 ## 7. TLS check
 
@@ -220,7 +225,14 @@ State-changing requests need `X-Requested-By: ssl-monitor` (`403` otherwise) and
    thing and the UI labels them separately.
 5. Leaf and chain parsed with `cryptography` (UTC-aware `not_valid_*_utc` properties).
 
-`details_json` (per check), field names final in Phase 5:
+The verifying handshake goes to the same address as the reading one. Results: `trusted`
+(verified chain stored), `untrusted` (OpenSSL's reason, e.g. "unable to get local issuer
+certificate", "certificate has expired"), `hostname_mismatch` (verify codes 62/64), `error`
+(the verifying handshake itself failed; reason as for failed checks). Trust is shown in the UI
+only, never emailed (D45). System CA store of the worker image only (D46).
+
+`details_json` (per check), final field names (Phase 5); `trust: {status, reason}` and
+`self_issued` are added, chains are cut at 10 certificates:
 
 ```json
 {
@@ -284,9 +296,11 @@ States: `ok` → `expiring(threshold)` → `expired`; `error` after `ALERT_ERROR
 - `expired` is sent once on entering the state, no reminders (roadmap D20).
 - `recovery` is sent when the state returns to `ok`, or when the certificate fingerprint changes
   and the new certificate is `ok` (renewal). State resets then.
-- `error` is sent once when the failure count reaches the limit; the next successful check
-  returns the state to `ok`/`expiring` (recovery when it lands on `ok`). The UI marks such an
-  endpoint with a warning sign and the last error on hover (D36, step 2f).
+- `error` is a state, not an email (D45: only certificate expiry is emailed): it is entered
+  when the failure count reaches the limit; the next successful check returns the state to
+  `ok`/`expiring`. The UI marks a failing endpoint with a warning sign and the last error on
+  hover (D36, step 2f). `recovery` is emailed only after an expiry email (expiring or
+  expired) for the previous state, also when an error came in between.
 - Alert state (`alert_state`: state, alerted threshold, `expired_alerted`, fingerprint, failure
   count) is updated in the same transaction as the check, and a new alert is queued there with
   its rendered subject and body (`alerts_sent`, status `pending`). Emails are sent after

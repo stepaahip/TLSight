@@ -4,8 +4,10 @@
 2. The validated addresses are tried in DNS order (D34): an address that cannot be reached
    (refused, timeout, unreachable) moves on to the next one; once a TCP connection is open,
    that address decides the result.
-3. The handshake uses CERT_NONE to **read** any certificate (expired, self-signed, wrong host).
-   It says nothing about trust; the verifying handshake comes in Phase 5 (architecture §7).
+3. The first handshake uses CERT_NONE to **read** any certificate and the chain as sent
+   (expired, self-signed, wrong host). It says nothing about trust.
+4. A second handshake to the same address verifies against the system CA store with hostname
+   check (architecture §7): `trust_status` and the verified chain come only from it.
 """
 
 from __future__ import annotations
@@ -22,13 +24,32 @@ from ssl_monitor.worker.targets import (
     ValidatedTarget,
     resolve_target,
 )
-from ssl_monitor.worker.x509 import CertificateParseError, LeafInfo, parse_leaf
+from ssl_monitor.worker.x509 import (
+    CertificateParseError,
+    ChainCert,
+    LeafInfo,
+    chain_certs,
+    parse_leaf,
+)
+
+# OpenSSL verify codes for a name that does not match the certificate.
+_HOSTNAME_MISMATCH_CODES = frozenset({62, 64})  # X509_V_ERR_HOSTNAME / IP_ADDRESS_MISMATCH
 
 
 @dataclass(frozen=True, slots=True)
 class Timeouts:
     connect: float = 5.0
     handshake: float = 5.0
+
+
+@dataclass(frozen=True, slots=True)
+class Trust:
+    """Result of the verifying handshake. `status`: trusted, untrusted, hostname_mismatch or
+    error (the verifying handshake itself failed, e.g. timeout); `reason` is user-facing."""
+
+    status: str
+    reason: str | None = None
+    verified_chain: tuple[ChainCert, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +66,9 @@ class CheckResult:
     duration_ms: int
     leaf: LeafInfo | None = None
     resolved_ips: tuple[str, ...] | None = None
+    leaf_der: bytes | None = None
+    presented_chain: tuple[ChainCert, ...] = ()
+    trust: Trust | None = None
 
 
 class _Unreachable(Exception):
@@ -103,30 +127,83 @@ def _reading_context() -> ssl.SSLContext:
     return context
 
 
-def _fetch_leaf_der(address: str, target: ValidatedTarget, timeouts: Timeouts) -> bytes:
+def _connect(address: str, port: int, timeout: float) -> socket.socket:
+    """Every TCP connection of a check goes through here (tests point it at local servers)."""
+    return socket.create_connection((address, port), timeout=timeout)
+
+
+def _verifying_context(cafile: str | None) -> ssl.SSLContext:
+    """System CA store (or `cafile` in tests), CERT_REQUIRED and hostname check."""
+    context = ssl.create_default_context(cafile=cafile)
+    context.check_hostname = True
+    context.verify_mode = ssl.CERT_REQUIRED
+    return context
+
+
+@dataclass(frozen=True, slots=True)
+class Fetched:
+    address: str
+    leaf_der: bytes
+    presented: tuple[bytes, ...]
+
+
+def _fetch_der(address: str, target: ValidatedTarget, timeouts: Timeouts) -> Fetched:
     try:
-        sock = socket.create_connection((address, target.port), timeout=timeouts.connect)
+        sock = _connect(address, target.port, timeouts.connect)
     except OSError as exc:
         raise _Unreachable(exc) from exc
     with sock:
         sock.settimeout(timeouts.handshake)
         with _reading_context().wrap_socket(sock, server_hostname=target.sni) as tls:
             der = tls.getpeercert(binary_form=True)
+            presented = tuple(tls.get_unverified_chain() or ())
     if not der:
         raise CertificateParseError("the server sent no certificate")
-    return der
+    return Fetched(address, der, presented or (der,))
+
+
+def verify(
+    address: str, target: ValidatedTarget, timeouts: Timeouts, *, cafile: str | None = None
+) -> Trust:
+    """Second handshake to the same address with verification (architecture §7)."""
+    # The name to verify: the hostname, or the IP literal itself (matched against IP SANs).
+    name = target.sni or target.host
+    try:
+        with _connect(address, target.port, timeouts.connect) as sock:
+            sock.settimeout(timeouts.handshake)
+            context = _verifying_context(cafile)
+            with context.wrap_socket(sock, server_hostname=name) as tls:
+                verified = tuple(tls.get_verified_chain() or ())
+    except ssl.SSLCertVerificationError as exc:
+        reason = exc.verify_message or exc.reason or "certificate verify failed"
+        if exc.verify_code in _HOSTNAME_MISMATCH_CODES:
+            return Trust("hostname_mismatch", reason)
+        return Trust("untrusted", reason)
+    except OSError as exc:
+        return Trust("error", describe_error(exc))
+    try:
+        return Trust("trusted", None, chain_certs(verified))
+    except CertificateParseError as exc:
+        return Trust("error", f"invalid certificate in the verified chain: {exc}")
 
 
 def fetch(target: ValidatedTarget, timeouts: Timeouts) -> tuple[str, LeafInfo]:
-    """Connect to the validated addresses in order; return (address used, leaf).
+    """Connect to the validated addresses in order; return (address used, leaf)."""
+    fetched = fetch_chain(target, timeouts)
+    return fetched.address, parse_leaf(fetched.leaf_der)
+
+
+def fetch_chain(target: ValidatedTarget, timeouts: Timeouts) -> Fetched:
+    """Connect to the validated addresses in order; return what the first answer sent.
 
     Raises FetchError: the last unreachable address, or the first reachable one that failed.
     """
     last: FetchError | None = None
     for address in target.addresses:
         try:
-            der = _fetch_leaf_der(address, target, timeouts)
-            return address, parse_leaf(der)
+            fetched = _fetch_der(address, target, timeouts)
+            parse_leaf(fetched.leaf_der)
+            return fetched
         except _Unreachable as exc:
             last = FetchError(exc.cause, address)
         except (OSError, CertificateParseError) as exc:
@@ -144,6 +221,7 @@ def run_check(
     timeouts: Timeouts,
     *,
     resolver: Resolver = socket.getaddrinfo,
+    cafile: str | None = None,
 ) -> CheckResult:
     """Policy + DNS + TLS + parsing. Never raises for endpoint problems: they are results."""
     started = time.monotonic()
@@ -157,9 +235,27 @@ def run_check(
         return CheckResult(False, describe_error(exc), None, elapsed())
     resolved = target.addresses if not connect_ip and target.sni is not None else None
     try:
-        address, leaf = fetch(target, timeouts)
+        fetched = fetch_chain(target, timeouts)
+        leaf = parse_leaf(fetched.leaf_der)
+        presented = chain_certs(fetched.presented)
     except FetchError as exc:
         return CheckResult(
             False, describe_error(exc.cause), exc.connected_ip or None, elapsed(), None, resolved
         )
-    return CheckResult(True, None, address, elapsed(), leaf, resolved)
+    except CertificateParseError as exc:  # a broken certificate further down the chain
+        presented = ()
+        leaf = parse_leaf(fetched.leaf_der)
+        trust = Trust("error", describe_error(exc))
+    else:
+        trust = verify(fetched.address, target, timeouts, cafile=cafile)
+    return CheckResult(
+        True,
+        None,
+        fetched.address,
+        elapsed(),
+        leaf,
+        resolved,
+        leaf_der=fetched.leaf_der,
+        presented_chain=presented,
+        trust=trust,
+    )

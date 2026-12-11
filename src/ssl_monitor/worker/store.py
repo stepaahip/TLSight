@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from dataclasses import dataclass
@@ -9,6 +10,7 @@ from dataclasses import dataclass
 from ssl_monitor.common.clock import to_iso
 from ssl_monitor.worker.alerts import AlertEvent, AlertState
 from ssl_monitor.worker.checker import CheckResult
+from ssl_monitor.worker.x509 import ChainCert, details, pkcs7
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,11 +44,16 @@ def insert_check(
     conn: sqlite3.Connection, endpoint_id: int, checked_at: str, trigger: str, r: CheckResult
 ) -> int:
     leaf = r.leaf
+    verified = r.trust.verified_chain if r.trust else ()
+    info = None
+    if r.leaf_der is not None:
+        info = details(r.leaf_der, r.presented_chain, verified)
+        info["trust"] = {"status": r.trust.status, "reason": r.trust.reason} if r.trust else None
     cur = conn.execute(
         "INSERT INTO checks (endpoint_id, checked_at, trigger, ok, error, connected_ip,"
         " resolved_ips_json, duration_ms, not_before_utc, not_after_utc, subject, issuer,"
-        " serial_hex, fingerprint_sha256, san_dns_json)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " serial_hex, fingerprint_sha256, san_dns_json, trust_status, details_json)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             endpoint_id,
             checked_at,
@@ -63,9 +70,74 @@ def insert_check(
             leaf.serial_hex if leaf else None,
             leaf.fingerprint_sha256 if leaf else None,
             json.dumps(list(leaf.san_dns)) if leaf else None,
+            r.trust.status if r.trust else None,
+            json.dumps(info, separators=(",", ":")) if info is not None else None,
         ),
     )
-    return int(cur.lastrowid)
+    check_id = int(cur.lastrowid)
+    for kind, chain in (("presented", r.presented_chain), ("verified", verified)):
+        if chain:
+            _store_chain(conn, check_id, kind, chain, checked_at)
+    return check_id
+
+
+def _store_chain(
+    conn: sqlite3.Connection, check_id: int, kind: str, chain: tuple[ChainCert, ...], now: str
+) -> None:
+    """Certificates deduplicated by fingerprint, one PKCS#7 per distinct chain (D25)."""
+    for position, cert in enumerate(chain):
+        conn.execute(
+            "INSERT OR IGNORE INTO certificates"
+            " (fingerprint_sha256, der, subject, issuer, not_after_utc, first_seen_at)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                cert.fingerprint_sha256,
+                cert.der,
+                cert.subject,
+                cert.issuer,
+                to_iso(cert.not_after_utc),
+                now,
+            ),
+        )
+        conn.execute(
+            "INSERT INTO check_certificates (check_id, kind, position, fingerprint_sha256)"
+            " VALUES (?, ?, ?, ?)",
+            (check_id, kind, position, cert.fingerprint_sha256),
+        )
+    chain_id = hashlib.sha256("".join(c.fingerprint_sha256 for c in chain).encode()).hexdigest()
+    exists = conn.execute(
+        "SELECT 1 FROM chain_bundles WHERE chain_sha256 = ?", (chain_id,)
+    ).fetchone()
+    if exists is None:
+        conn.execute(
+            "INSERT INTO chain_bundles (chain_sha256, p7b) VALUES (?, ?)", (chain_id, pkcs7(chain))
+        )
+    conn.execute(
+        "INSERT INTO check_chains (check_id, kind, chain_sha256) VALUES (?, ?, ?)",
+        (check_id, kind, chain_id),
+    )
+
+
+def delete_checks_before(conn: sqlite3.Connection, cutoff: str) -> int:
+    """Retention (CHECK_RETENTION_DAYS, D46): old checks, then unused certificates and chains.
+
+    The latest check of every endpoint is kept whatever its age, so the table never loses
+    an endpoint's current state.
+    """
+    deleted = conn.execute(
+        "DELETE FROM checks WHERE checked_at < ?"
+        " AND id NOT IN (SELECT max(id) FROM checks GROUP BY endpoint_id)",
+        (cutoff,),
+    ).rowcount
+    conn.execute(
+        "DELETE FROM chain_bundles WHERE chain_sha256 NOT IN"
+        " (SELECT chain_sha256 FROM check_chains)"
+    )
+    conn.execute(
+        "DELETE FROM certificates WHERE fingerprint_sha256 NOT IN"
+        " (SELECT fingerprint_sha256 FROM check_certificates)"
+    )
+    return deleted
 
 
 def load_alert_state(conn: sqlite3.Connection, endpoint_id: int) -> AlertState | None:
