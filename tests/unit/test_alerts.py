@@ -102,10 +102,11 @@ def test_renewal_with_short_new_certificate_alerts_again():
     assert events == ["expiring:7", "expiring:30"]
 
 
-def test_error_after_three_failures_once():
+def test_error_state_after_three_failures_sends_no_email():
+    """D45: only certificate expiry is emailed; the error state is shown in the UI."""
     state, events = run(ok(90), FAIL, FAIL, FAIL, FAIL, FAIL)
 
-    assert events == [None, None, None, "error", None, None]
+    assert events == [None, None, None, None, None, None]
     assert state.state == "error"
     assert state.consecutive_failures == 5
 
@@ -117,24 +118,31 @@ def test_two_failures_do_not_alert_and_reset_on_success():
     assert state.consecutive_failures == 2
 
 
-def test_recovery_after_error():
+def test_no_recovery_email_after_error_alone():
     state, events = run(ok(90), FAIL, FAIL, FAIL, ok(90))
 
-    assert events == [None, None, None, "error", "recovery"]
+    assert events == [None, None, None, None, None]
     assert state.state == "ok"
+
+
+def test_recovery_after_expiry_alert_even_with_an_error_between():
+    """Renewal after a 14-day alert sends recovery, also when the host failed meanwhile."""
+    _, events = run(ok(14), FAIL, FAIL, FAIL, ok(90, fp="B"))
+
+    assert events == ["expiring:14", None, None, None, "recovery"]
 
 
 def test_error_keeps_alerted_threshold():
     """An outage in the middle does not repeat the 14-day alert for the same certificate."""
     _, events = run(ok(14), FAIL, FAIL, FAIL, ok(13), ok(7))
 
-    assert events == ["expiring:14", None, None, "error", None, "expiring:7"]
+    assert events == ["expiring:14", None, None, None, None, "expiring:7"]
 
 
 def test_error_keeps_expired_flag():
     _, events = run(ok(-1), FAIL, FAIL, FAIL, ok(-2))
 
-    assert events == ["expired", None, None, "error", None]
+    assert events == ["expired", None, None, None, None]
 
 
 def test_restart_continues_from_stored_state():
@@ -157,7 +165,6 @@ def test_success_without_not_after_is_a_bug():
         (AlertEvent("expiring", 14, "A", 13), "[SSL] Expiring in 13 days: example.test:443"),
         (AlertEvent("expiring", 1, "A", 1), "[SSL] Expiring in 1 day: example.test:443"),
         (AlertEvent("expired", None, "A", -2), "[SSL] EXPIRED: example.test:443"),
-        (AlertEvent("error", None, None, None), "[SSL] Check failing: example.test:443"),
         (AlertEvent("recovery", None, "B", 89), "[SSL] Recovered: example.test:443"),
     ],
 )
@@ -170,8 +177,6 @@ def test_render_email(event, subject):
         checked_at="2026-12-09T10:00:00Z",
         not_after_utc="2026-12-22T10:00:00Z",
         issuer="CN=Test CA",
-        error="Connection timed out" if event.kind == "error" else None,
-        consecutive_failures=3 if event.kind == "error" else None,
     )
 
     got_subject, body = render_email(event, ctx)

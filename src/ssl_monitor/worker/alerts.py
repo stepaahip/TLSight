@@ -1,15 +1,17 @@
 """Alert state machine (architecture §9). Pure functions: no DB, no network, no clock.
 
 States: ok → expiring(threshold) → expired; error after N consecutive failed checks.
+Email goes out for certificate expiry only (D45); everything else is shown in the UI.
 
 - Thresholds use crossing semantics (D16): the lowest threshold >= days left that was not yet
   alerted for this certificate fires, even if no check ran on the exact day. Several
   thresholds crossed at once produce one alert (the lowest).
 - `expired` is sent once per certificate (D20).
-- `error` is sent once after N consecutive failures (D36); a failure keeps what was already
-  alerted for the certificate, so it is not repeated after the endpoint answers again.
-- `recovery` is sent when a check is `ok` again after expiring, expired or error; a new
-  certificate (fingerprint change, i.e. renewal) resets what was alerted.
+- `error` is a state only (no email since D45): N consecutive failures; a failure keeps what
+  was already alerted for the certificate, so it is not repeated after the endpoint answers.
+- `recovery` is sent when a check is `ok` again after an expiry alert (expiring or expired)
+  for the previous state; a new certificate (fingerprint change, i.e. renewal) resets what was
+  alerted. Returning from `error` alone sends nothing.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from datetime import datetime
 from typing import Literal
 
 type State = Literal["ok", "expiring", "expired", "error"]
-type Kind = Literal["expiring", "expired", "error", "recovery"]
+type Kind = Literal["expiring", "expired", "recovery"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,10 +64,8 @@ def evaluate(
 
     if not observation.ok:
         failures = prev.consecutive_failures + 1
-        if prev.state != "error" and failures >= error_after_failures:
-            state = replace(prev, state="error", consecutive_failures=failures)
-            return state, AlertEvent("error", None, prev.fingerprint_sha256, None)
-        return replace(prev, consecutive_failures=failures), None
+        state: State = "error" if failures >= error_after_failures else prev.state
+        return replace(prev, state=state, consecutive_failures=failures), None
 
     if observation.not_after_utc is None:
         raise ValueError("a successful observation needs not_after_utc")
@@ -75,11 +75,13 @@ def evaluate(
     renewed = prev.fingerprint_sha256 is not None and fingerprint != prev.fingerprint_sha256
     threshold = None if renewed else prev.threshold_days
     expired_alerted = False if renewed else prev.expired_alerted
-    was_bad = prev.state != "ok"
+    # Recovery mail only answers an expiry mail (D45), also when an error came in between.
+    expiry_alerted = prev.threshold_days is not None or prev.expired_alerted
 
     event: AlertEvent | None = None
+    state: State
     if days_left < 0:
-        state: State = "expired"
+        state = "expired"
         if not expired_alerted:
             event = AlertEvent("expired", None, fingerprint, days_left)
             expired_alerted = True
@@ -94,7 +96,7 @@ def evaluate(
         else:
             state = "ok"
             threshold, expired_alerted = None, False
-            if was_bad:
+            if expiry_alerted:
                 event = AlertEvent("recovery", None, fingerprint, days_left)
 
     return (
@@ -141,12 +143,6 @@ def render_email(event: AlertEvent, ctx: EmailContext) -> tuple[str, str]:
         case "expired":
             subject = f"[SSL] EXPIRED: {target}"
             summary = f"The certificate of {target} has expired ({-days} days ago)."
-        case "error":
-            subject = f"[SSL] Check failing: {target}"
-            summary = (
-                f"The certificate of {target} could not be checked "
-                f"{ctx.consecutive_failures} times in a row."
-            )
         case "recovery":
             subject = f"[SSL] Recovered: {target}"
             summary = f"The check of {target} is OK again ({days} days left)."

@@ -207,7 +207,7 @@ State-changing requests need `X-Requested-By: ssl-monitor` (`403` otherwise) and
 - Timeouts: connect 5 s, handshake 5 s. Peer certificate size capped.
 - The same policy applies to stored endpoints at check time, not only when they are added.
   A denied stored endpoint produces a failed check (`error="target denied: <reason>"`) that is
-  visible in the UI and metrics and counts toward the error alert; it is never skipped silently.
+  visible in the UI and metrics and counts toward the `error` state; it is never skipped silently.
 
 ## 7. TLS check
 
@@ -284,9 +284,11 @@ States: `ok` → `expiring(threshold)` → `expired`; `error` after `ALERT_ERROR
 - `expired` is sent once on entering the state, no reminders (roadmap D20).
 - `recovery` is sent when the state returns to `ok`, or when the certificate fingerprint changes
   and the new certificate is `ok` (renewal). State resets then.
-- `error` is sent once when the failure count reaches the limit; the next successful check
-  returns the state to `ok`/`expiring` (recovery when it lands on `ok`). The UI marks such an
-  endpoint with a warning sign and the last error on hover (D36, step 2f).
+- `error` is a state, not an email (D45: only certificate expiry is emailed): it is entered
+  when the failure count reaches the limit; the next successful check returns the state to
+  `ok`/`expiring`. The UI marks a failing endpoint with a warning sign and the last error on
+  hover (D36, step 2f). `recovery` is emailed only after an expiry email (expiring or
+  expired) for the previous state, also when an error came in between.
 - Alert state (`alert_state`: state, alerted threshold, `expired_alerted`, fingerprint, failure
   count) is updated in the same transaction as the check, and a new alert is queued there with
   its rendered subject and body (`alerts_sent`, status `pending`). Emails are sent after

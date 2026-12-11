@@ -16,8 +16,8 @@ Three containers: **edge** (HAProxy, the only published port, `127.0.0.1:8080`),
 (Flask UI and API, read-only database, no internet, no secrets) and **worker** (scheduled and
 on-demand checks every 12 hours by default, email alerts, the only database writer).
 Implemented: add, on/off, run, delete, CSV import and export, ad hoc check (API), search and
-sorting, duplicates refused, resolved addresses per check, alerts on thresholds 30/14/7/1 days, on expiry, on
-repeated check errors and on recovery, `/metrics`. Not yet: certificate details page, chain,
+sorting, duplicates refused, resolved addresses per check, email alerts on thresholds 30/14/7/1 days, on expiry
+and on recovery (check errors are shown in the UI), `/metrics`. Not yet: certificate details page, chain,
 trust status, history view (see the roadmap).
 
 ## Features (target, see the roadmap for status)

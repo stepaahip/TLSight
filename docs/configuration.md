@@ -50,7 +50,7 @@ Web has no SMTP, network or secret settings by design.
 | `REQUEST_TTL_SECONDS` | `60` | older request files are rejected |
 | `RESULT_TTL_SECONDS` | `120` | unread result files are deleted after this |
 | `ALERT_THRESHOLDS_DAYS` | `30,14,7,1` | days before expiry (D16) |
-| `ALERT_ERROR_AFTER_FAILURES` | `3` | consecutive failed checks before an error alert |
+| `ALERT_ERROR_AFTER_FAILURES` | `3` | consecutive failed checks before the `error` state (shown in the UI and metrics; no email, D45) |
 
 ### SMTP
 

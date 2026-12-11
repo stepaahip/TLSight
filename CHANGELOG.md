@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Email only for certificate expiry (D45): no "Check failing" email any more; failures are
+  shown in the UI (warning sign) and metrics. "Recovered" is sent only after an expiry email.
+
 ### Added
 
 - CSV import and export of endpoints (`host;port;connect_ip`, `;` or `,`, optional header,
