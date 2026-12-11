@@ -22,7 +22,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   endpoint page; the endpoint is then verified against that CA only and the table shows a
   green ⚙ instead of ✓. Migration `003` (`endpoint_cas`), worker actions `set_endpoint_ca` /
   `clear_endpoint_ca`, API `POST`/`DELETE /api/endpoints/<id>/ca`, download of each CA
-  certificate. The upload route alone accepts bodies up to 32 KiB (web and edge).
+  certificate. Only the add and upload routes accept bodies up to 32 KiB (web and edge).
+- Custom CA in the Add form: stored with the new endpoint, so its first check already uses it.
+- "Edit Connect IP" on the page of an endpoint added with a connect IP (change or remove; the
+  endpoint keeps its id, history and alert state). API: `PATCH /api/endpoints/<id>`
+  `{"connect_ip": ...}`, worker action `set_connect_ip`.
+- "SSL Expiry Monitor" in the header links to the main page on every page; "Top" button on the
+  endpoint page.
+
+### Fixed
+
+- Hidden buttons ("Show more" in the history) were shown: button styles overrode `hidden`.
 
 ### Changed
 

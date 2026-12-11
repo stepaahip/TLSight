@@ -11,14 +11,12 @@
 <body>
 <main class="container" id="page" data-endpoint-id="{{ endpoint_id }}">
   <header class="page-header">
-    <div>
-      <a href="/" class="back">← All endpoints</a>
-      <h1 id="title">Endpoint</h1>
-    </div>
+    <h1><a href="/" class="brand">SSL Expiry Monitor</a></h1>
     <div class="header-side">
       <div class="muted small">{{ app_version }}</div>
     </div>
   </header>
+  <h2 class="page-title" id="title">Endpoint</h2>
 
   <div id="workerAlert" class="message error" role="alert" hidden></div>
   <div id="message" class="message" role="status" hidden>
@@ -76,5 +74,7 @@
     <button type="button" class="btn btn-outline btn-sm" id="moreBtn" hidden>Show more</button>
   </section>
 </main>
+
+<button type="button" id="toTop" class="btn btn-secondary to-top" aria-label="Back to top">↑ Top</button>
 </body>
 </html>

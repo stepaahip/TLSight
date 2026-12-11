@@ -28,6 +28,7 @@ class FakeChecker:
 
     def __call__(self, host, port, connect_ip, policy, timeouts, *, cadata=None):
         self.calls.append(host)
+        self.connect_ip = connect_ip
         self.cadata = cadata
         if self.fail:
             return CheckResult(False, "Connection timed out", "192.0.2.1", 5, None, ("192.0.2.1",))

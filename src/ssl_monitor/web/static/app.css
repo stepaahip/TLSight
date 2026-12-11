@@ -1,5 +1,7 @@
 /* SSL Expiry Monitor: own small stylesheet (D40, no framework). */
 
+[hidden] { display: none !important; }  /* .btn etc. must not override the hidden attribute */
+
 :root {
   --bg: #f8f9fa;
   --surface: #fff;
@@ -44,6 +46,17 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 .field-port { flex: 1 1 5rem; }
 .field-ip { flex: 3 1 10rem; }
 .add-form .btn { flex: 1 1 6rem; }
+.field-ca { flex: 2 1 9rem; min-width: 0; }
+.ca-pick { display: flex; gap: .25rem; }
+.ca-pick #addCaBtn { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+.ca-pick #addCaClear { flex: 0 0 auto; }
+#addCaBtn.chosen { border-color: #198754; color: #198754; }
+.brand { color: inherit; text-decoration: none; }
+.brand:hover { text-decoration: underline; }
+.page-title { margin: 0 0 1rem; font-size: 1.4rem; font-weight: 500; word-break: break-all; }
+.inline-form { display: inline-flex; flex-wrap: wrap; gap: .25rem; align-items: center; }
+.ip-edit { width: 16rem; max-width: 100%; }
 .file-actions { display: flex; align-items: center; gap: .5rem; margin-top: .75rem; }
 .info { cursor: help; color: var(--primary); font-size: 1.1rem; line-height: 1; }
 a.btn { text-decoration: none; }
@@ -112,7 +125,6 @@ a.btn { text-decoration: none; }
            padding: .75rem 1rem; margin-bottom: 1rem; border-radius: var(--radius);
            border: 1px solid #b6d4fe; background: #cfe2ff; color: #084298; white-space: pre-line; }
 .message.error { border-color: #f5c2c7; background: #f8d7da; color: #842029; }
-.message[hidden] { display: none; }
 .message-close { border: 0; background: none; font-size: 1.25rem; line-height: 1; cursor: pointer;
                  color: inherit; }
 
@@ -131,7 +143,6 @@ a code { color: inherit; }
 .table a:not(.btn):hover { text-decoration: underline; }
 
 /* endpoint page (Phase 5) */
-.back { color: var(--primary); text-decoration: none; font-size: .9rem; }
 .card h2 { margin: 0 0 .75rem; font-size: 1.25rem; font-weight: 500; }
 .card h3 { margin: 1rem 0 .5rem; font-size: 1rem; font-weight: 600; cursor: help; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1.5rem; margin: 0; }

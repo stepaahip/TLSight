@@ -3,9 +3,6 @@
 // DOM is built with textContent only (no innerHTML): certificate data is untrusted.
 "use strict";
 
-const HEADERS = { "X-Requested-By": "ssl-monitor", "Content-Type": "application/json" };
-const POLL_MS = 500;
-const ACTION_TIMEOUT_MS = 30000;   // D41
 const REFRESH_MS = 60000;          // D41
 const MAX_IPS_SHOWN = 3;           // D39
 const IMPORT_CHUNK_ROWS = 20;      // ipc.MAX_IMPORT_ROWS
@@ -41,37 +38,6 @@ async function loadEndpoints() {
   } catch (e) {
     $("statusText").textContent = "cannot reach the server";
   }
-}
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// Returns the worker's result, or {status: "timeout"} / {status: "http", error}.
-async function workerAction(method, url, body) {
-  let r;
-  try {
-    r = await fetch(url, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined });
-  } catch (e) {
-    return { status: "http", error: "cannot reach the server" };
-  }
-  const data = await r.json().catch(() => ({}));
-  if (r.status !== 202 || !data.request_id) {
-    return { status: "http", error: data.error || `HTTP ${r.status}` };
-  }
-  const deadline = Date.now() + ACTION_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    await sleep(POLL_MS);
-    let p;
-    try {
-      p = await fetch(`/api/requests/${data.request_id}`, { cache: "no-store" });
-    } catch (e) {
-      continue;
-    }
-    if (p.status === 202) continue;
-    const result = await p.json().catch(() => ({}));
-    if (!p.ok) return { status: "http", error: result.error || `HTTP ${p.status}` };
-    return result;
-  }
-  return { status: "timeout", error: "worker did not answer" };
 }
 
 function failureText(result) {
@@ -257,6 +223,15 @@ async function addEndpoint(event) {
   }
   const body = { host, port };
   if (connectIp) body.connect_ip = connectIp;
+  const caFile = addCa;
+  if (caFile) {
+    try {
+      body.ca_b64 = await readCaFile(caFile);
+    } catch (e) {
+      showMessage(`Cannot use ${caFile.name}: ${e.message}.`, true);
+      return;
+    }
+  }
 
   $("addBtn").disabled = true;
   $("addBtn").textContent = "Adding…";
@@ -276,19 +251,31 @@ async function addEndpoint(event) {
     const ep = allEndpoints.find((e) => e.id === id);
     const name = ep ? target(ep) : `${host}:${port}`;
     if (result.status === "exists") {
-      showMessage(`${name} is already monitored${row ? ` (row ${row})` : ""}.`);
+      const caNote = caFile ? " Its custom CA was not changed: use the endpoint page." : "";
+      showMessage(`${name} is already monitored${row ? ` (row ${row})` : ""}.${caNote}`);
       return;
     }
     $("hostInput").value = "";
     $("ipInput").value = "";
+    setAddCa(null);
+    const withCa = caFile ? " with a custom CA" : "";
     if (ep && ep.last_ok === false) {
-      showMessage(`Added ${name}${row ? ` (row ${row})` : ""}, but the check failed:\n${ep.last_error}`, true);
+      showMessage(`Added ${name}${withCa}${row ? ` (row ${row})` : ""}, but the check failed:\n${ep.last_error}`, true);
     } else {
-      showMessage(`Added ${name}${row ? ` (row ${row})` : ""}.`);
+      showMessage(`Added ${name}${withCa}${row ? ` (row ${row})` : ""}.`);
     }
     return;
   }
   showMessage(`Cannot add ${host}:${port}: ${failureText(result)}`, true);
+}
+
+// Custom CA chosen for the next Add (D47); sent with the endpoint, parsed by the worker.
+let addCa = null;
+function setAddCa(file) {
+  addCa = file;
+  $("addCaBtn").textContent = file ? file.name : "Choose file…";
+  $("addCaBtn").classList.toggle("chosen", Boolean(file));
+  $("addCaClear").hidden = !file;
 }
 
 // -- CSV import / export (D43) ---------------------------------------------------------
@@ -496,6 +483,13 @@ document.querySelectorAll(".sort-btn").forEach((btn) => {
 });
 $("searchInput").addEventListener("input", render);
 $("addForm").addEventListener("submit", addEndpoint);
+$("addCaBtn").addEventListener("click", () => $("addCaFile").click());
+$("addCaFile").addEventListener("change", (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (file) setAddCa(file);
+});
+$("addCaClear").addEventListener("click", () => setAddCa(null));
 $("testEmailBtn").addEventListener("click", sendTestEmail);
 $("importBtn").addEventListener("click", () => $("importFile").click());
 $("importFile").addEventListener("change", (event) => {
@@ -503,12 +497,6 @@ $("importFile").addEventListener("change", (event) => {
   event.target.value = "";  // the same file can be chosen again
   if (file) importCsv(file);
 });
-
-const toTop = $("toTop");
-window.addEventListener("scroll", () => {
-  toTop.classList.toggle("show", window.scrollY > 300);
-}, { passive: true });
-toTop.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
 
 // Faster refresh while imported endpoints wait for their first check (D43).
 setInterval(() => {

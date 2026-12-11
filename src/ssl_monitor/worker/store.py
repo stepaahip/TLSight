@@ -306,6 +306,16 @@ def set_endpoint_enabled(
     return cur.rowcount == 1
 
 
+def set_endpoint_connect_ip(
+    conn: sqlite3.Connection, endpoint_id: int, connect_ip: str | None, now: str
+) -> bool:
+    cur = conn.execute(
+        "UPDATE endpoints SET connect_ip = ?, updated_at = ? WHERE id = ?",
+        (connect_ip, now, endpoint_id),
+    )
+    return cur.rowcount == 1
+
+
 def delete_endpoint(conn: sqlite3.Connection, endpoint_id: int) -> bool:
     """Hard delete; checks, alert state and sent alerts go with it (ON DELETE CASCADE)."""
     cur = conn.execute("DELETE FROM endpoints WHERE id = ?", (endpoint_id,))

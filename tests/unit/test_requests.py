@@ -253,6 +253,73 @@ def test_custom_ca_unknown_endpoint(setup):
     assert result["status"] == "not_found"
 
 
+def test_add_with_custom_ca_checks_with_it_at_once(setup):
+    import base64
+
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from tests.conftest import make_cert
+
+    processor, db, _ = setup
+    ca = make_cert(cn="Internal CA", ca=True, san_dns=())
+    ca_b64 = base64.b64encode(ca).decode()
+
+    result = call(processor, "add_endpoint", {"host": "a.test", "port": 443, "ca_b64": ca_b64})
+
+    assert result["status"] == "ok"
+    assert processor.worker.check.cadata == ca  # the first check already uses the custom CA
+    assert rows(db, "SELECT endpoint_id, subject FROM endpoint_cas") == [
+        (result["data"]["endpoint_id"], "O=Test Org,CN=Internal CA")
+    ]
+
+    # A duplicate keeps its CA; a bad CA adds nothing.
+    other = base64.b64encode(make_cert(cn="Other CA", ca=True, san_dns=())).decode()
+    again = call(processor, "add_endpoint", {"host": "a.test", "port": 443, "ca_b64": other})
+    assert again["status"] == "exists"
+    assert rows(db, "SELECT subject FROM endpoint_cas") == [("O=Test Org,CN=Internal CA",)]
+    issuer_key = ec.generate_private_key(ec.SECP256R1())
+    leaf = base64.b64encode(make_cert(cn="b.test", issuer_cn="X", issuer_key=issuer_key)).decode()
+    bad = call(processor, "add_endpoint", {"host": "b.test", "port": 443, "ca_b64": leaf})
+    assert bad["status"] == "rejected"
+    assert "neither a CA certificate nor self-signed" in bad["error"]
+    assert rows(db, "SELECT host FROM endpoints") == [("a.test",)]
+
+
+def test_set_connect_ip(setup):
+    processor, db, _ = setup
+    endpoint_id = call(
+        processor, "add_endpoint", {"host": "a.test", "port": 443, "connect_ip": "8.8.8.8"}
+    )["data"]["endpoint_id"]
+    call(processor, "add_endpoint", {"host": "a.test", "port": 443, "connect_ip": "8.8.4.4"})
+
+    result = call(
+        processor, "set_connect_ip", {"endpoint_id": endpoint_id, "connect_ip": "1.1.1.1"}
+    )
+
+    assert result["status"] == "ok"
+    assert result["data"]["connect_ip"] == "1.1.1.1"
+    assert result["data"]["check_id"] is not None
+    assert rows(db, "SELECT connect_ip FROM endpoints WHERE id = 1") == [("1.1.1.1",)]
+    assert processor.worker.check.connect_ip == "1.1.1.1"  # checked at once, new address
+
+    taken = call(processor, "set_connect_ip", {"endpoint_id": endpoint_id, "connect_ip": "8.8.4.4"})
+    assert (taken["status"], taken["data"]) == ("exists", {"endpoint_id": 2})
+    denied = call(
+        processor, "set_connect_ip", {"endpoint_id": endpoint_id, "connect_ip": "10.0.0.1"}
+    )
+    assert denied["status"] == "denied"
+    assert rows(db, "SELECT connect_ip FROM endpoints WHERE id = 1") == [("1.1.1.1",)]
+
+    removed = call(processor, "set_connect_ip", {"endpoint_id": endpoint_id})
+    assert removed["status"] == "ok"
+    assert rows(db, "SELECT id, connect_ip FROM endpoints ORDER BY id") == [
+        (1, None),
+        (2, "8.8.4.4"),
+    ]
+    missing = call(processor, "set_connect_ip", {"endpoint_id": 99, "connect_ip": "1.1.1.1"})
+    assert missing["status"] == "not_found"
+
+
 def test_update_enabled(setup):
     processor, db, _ = setup
     endpoint_id = add(db, "a.test")
@@ -415,7 +482,7 @@ def test_expired_request_is_rejected(setup):
 
 def test_oversized_request_is_rejected(setup):
     processor, _, ipc_dir = setup
-    # Valid JSON padded over 4 KiB: refused for every action but set_endpoint_ca (D47).
+    # Valid JSON padded over 4 KiB: refused for every action without a CA file (D47).
     write_raw(ipc_dir, f"{RID}.json", raw_request() + b" " * 5000)
 
     processor.process()

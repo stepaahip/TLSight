@@ -113,8 +113,8 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
     @app.before_request
     def start_timer() -> None:
         g.started = time.monotonic()
-        # Bodies are ≤ 4 KiB, except the custom CA upload (D47), which carries a file.
-        if request.endpoint == "set_endpoint_ca":
+        # Bodies are ≤ 4 KiB, except those that may carry a custom CA file (D47).
+        if request.endpoint in ("add_endpoint", "set_endpoint_ca"):
             request.max_content_length = ipc.MAX_LARGE_FILE_BYTES
 
     @app.before_request
@@ -298,7 +298,13 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
 
     @app.post("/api/endpoints")
     def add_endpoint() -> tuple[Response, int]:
-        return submit("add_endpoint", _target_params(body()))
+        # Optional ca_b64: a custom CA set with the endpoint, before its first check (D47).
+        data = body()
+        ca_b64 = data.pop("ca_b64", None)
+        params = _target_params(data)
+        if ca_b64 is not None:
+            params["ca_b64"] = ca_b64
+        return submit("add_endpoint", params)
 
     @app.post("/api/endpoints/import")
     def import_endpoints() -> tuple[Response, int]:
@@ -348,9 +354,19 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
     @app.patch("/api/endpoints/<int:endpoint_id>")
     def update_endpoint(endpoint_id: int) -> tuple[Response, int]:
         data = body()
-        if set(data) != {"enabled"}:
-            raise ipc.RequestRejected('body must be {"enabled": true|false}')
-        return submit("update_endpoint", {"endpoint_id": endpoint_id, "enabled": data["enabled"]})
+        if set(data) == {"enabled"}:
+            return submit(
+                "update_endpoint", {"endpoint_id": endpoint_id, "enabled": data["enabled"]}
+            )
+        if set(data) == {"connect_ip"}:
+            # Empty or null removes the connect IP: the host is resolved by DNS again.
+            ip = data["connect_ip"]
+            if isinstance(ip, str):
+                ip = ip.strip() or None
+            return submit("set_connect_ip", {"endpoint_id": endpoint_id, "connect_ip": ip})
+        raise ipc.RequestRejected(
+            'body must be {"enabled": true|false} or {"connect_ip": "IP"|null}'
+        )
 
     @app.delete("/api/endpoints/<int:endpoint_id>")
     def delete_endpoint(endpoint_id: int) -> tuple[Response, int]:

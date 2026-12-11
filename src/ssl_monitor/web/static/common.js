@@ -72,3 +72,66 @@ function showWorkerHealth(worker) {
       : "The worker has not reported yet. Checks and actions are not running.";
   }
 }
+
+// -- worker requests (architecture §5) -------------------------------------------------
+
+const HEADERS = { "X-Requested-By": "ssl-monitor", "Content-Type": "application/json" };
+const POLL_MS = 500;
+const ACTION_TIMEOUT_MS = 30000;   // D41
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Returns the worker's result, or {status: "timeout"} / {status: "http", error}.
+async function workerAction(method, url, body) {
+  let r;
+  try {
+    r = await fetch(url, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined });
+  } catch (e) {
+    return { status: "http", error: "cannot reach the server" };
+  }
+  const data = await r.json().catch(() => ({}));
+  if (r.status !== 202 || !data.request_id) {
+    return { status: "http", error: data.error || `HTTP ${r.status}` };
+  }
+  const deadline = Date.now() + ACTION_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await sleep(POLL_MS);
+    let p;
+    try {
+      p = await fetch(`/api/requests/${data.request_id}`, { cache: "no-store" });
+    } catch (e) {
+      continue;
+    }
+    if (p.status === 202) continue;
+    const result = await p.json().catch(() => ({}));
+    if (!p.ok) return { status: "http", error: result.error || `HTTP ${p.status}` };
+    return result;
+  }
+  return { status: "timeout", error: "worker did not answer" };
+}
+
+// -- custom CA files (D47) --------------------------------------------------------------
+
+const CA_MAX_BYTES = 22 * 1024;  // the request (base64) must stay under 32 KiB
+
+// Reads a CA file for upload; throws an Error with a message for the user.
+async function readCaFile(file) {
+  if (file.size > CA_MAX_BYTES) throw new Error(`${file.name} is larger than ${CA_MAX_BYTES / 1024} KiB`);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!bytes.length) throw new Error(`${file.name} is empty`);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+// -- "Top" button on long pages ---------------------------------------------------------
+
+const toTop = $("toTop");
+if (toTop) {
+  window.addEventListener("scroll", () => {
+    toTop.classList.toggle("show", window.scrollY > 300);
+  }, { passive: true });
+  toTop.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+}

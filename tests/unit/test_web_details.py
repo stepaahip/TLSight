@@ -246,8 +246,8 @@ def test_custom_ca_request_validation(env):  # noqa: F811
     assert r.status_code == 400
     big = base64.b64encode(b"x" * 40000).decode()
     assert client.post("/api/endpoints/3/ca", json={"data_b64": big}, headers=H).status_code == 413
-    # Other routes keep the 4 KiB limit.
-    r = client.post("/api/endpoints", json={"host": "a" * 5000 + ".test"}, headers=H)
+    # Routes without a CA file keep the 4 KiB limit.
+    r = client.post("/api/endpoints/import", json={"rows": ["a" * 5000]}, headers=H)
     assert r.status_code == 413
     assert pending_requests(ipc_dir) == []
 
@@ -284,3 +284,33 @@ def test_custom_ca_in_list_detail_and_download(env, chain):  # noqa: F811
     assert client.get(f"/endpoints/{other_id}/ca/{fp}.pem").status_code == 404
     assert client.get(f"/endpoints/999/ca/{fp}.pem").status_code == 404
     assert client.get(f"/endpoints/{endpoint_id}/ca/{fp[:-1]}g.pem").status_code == 404
+
+
+def test_add_with_custom_ca_and_connect_ip_requests(env):  # noqa: F811
+    client, _, ipc_dir = env
+    data = base64.b64encode(b"x" * 20000).decode()
+
+    r = client.post("/api/endpoints", json={"host": " a.test ", "ca_b64": data}, headers=H)
+    assert r.status_code == 202, r.json
+    r = client.patch("/api/endpoints/3", json={"connect_ip": " 1.1.1.1 "}, headers=H)
+    assert r.status_code == 202, r.json
+    r = client.patch("/api/endpoints/4", json={"connect_ip": ""}, headers=H)
+    assert r.status_code == 202, r.json
+
+    reqs = {
+        q["action"] + str(q["params"].get("endpoint_id", "")): q["params"]
+        for q in pending_requests(ipc_dir)
+    }
+    assert reqs["add_endpoint"] == {"host": "a.test", "port": 443, "ca_b64": data}
+    assert reqs["set_connect_ip3"] == {"endpoint_id": 3, "connect_ip": "1.1.1.1"}
+    assert reqs["set_connect_ip4"] == {"endpoint_id": 4}  # removed: resolved by DNS again
+
+    r = client.patch("/api/endpoints/3", json={"connect_ip": "1.1.1.1", "enabled": True}, headers=H)
+    assert r.status_code == 400
+    r = client.post("/api/endpoints", json={"host": "a.test", "ca_b64": 5}, headers=H)
+    assert r.status_code == 400
+    big = base64.b64encode(b"x" * 40000).decode()
+    assert (
+        client.post("/api/endpoints", json={"host": "a.test", "ca_b64": big}, headers=H).status_code
+        == 413
+    )

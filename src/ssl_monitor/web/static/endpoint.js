@@ -7,6 +7,8 @@ const HISTORY_PAGE = 50;
 let endpoint = null;
 let shownCheckId = null;
 let lastHistoryId = null;
+let editingIp = false;
+let shownCheck = null;
 
 const TRUST_TEXT = {
   trusted: "Trusted (verified to a trusted root, hostname matches)",
@@ -20,9 +22,6 @@ const TRUST_CLASS = { trusted: "trust-ok", untrusted: "trust-bad", hostname_mism
 function target(ep) {
   return `${ep.host}:${ep.port}${ep.connect_ip ? ` via ${ep.connect_ip}` : ""}`;
 }
-
-const HEADERS = { "X-Requested-By": "ssl-monitor", "Content-Type": "application/json" };
-const CA_MAX_BYTES = 22 * 1024;  // the request (base64) must stay under 32 KiB
 
 function fact(list, label, value) {
   if (value === null || value === undefined || value === "" || (Array.isArray(value) && !value.length)) return;
@@ -57,6 +56,7 @@ function renderSummary(check) {
   const dl = $("summary");
   dl.replaceChildren();
   fact(dl, "Endpoint", target(endpoint));
+  if (endpoint.connect_ip) fact(dl, "Connect IP", connectIpNode());
   fact(dl, "Enabled", endpoint.enabled ? "yes" : "no (not checked on schedule, no alerts)");
   if (!check) {
     fact(dl, "Status", "not checked yet");
@@ -175,34 +175,6 @@ function renderCustomCa() {
       el("td", {}, link(`/endpoints/${ENDPOINT_ID}/ca/${c.fingerprint_sha256}.pem`, "PEM"))))))));
 }
 
-// Sends a request to the worker and waits for its result (architecture §5).
-async function workerAction(method, url, body) {
-  let r;
-  try {
-    r = await fetch(url, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined });
-  } catch (e) {
-    return { status: "http", error: "cannot reach the server" };
-  }
-  const data = await r.json().catch(() => ({}));
-  if (r.status !== 202 || !data.request_id) return { status: "http", error: data.error || `HTTP ${r.status}` };
-  const deadline = Date.now() + 30000;
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const p = await fetch(`/api/requests/${data.request_id}`, { cache: "no-store" }).catch(() => null);
-    if (!p || p.status === 202) continue;
-    return p.json().catch(() => ({ status: "http", error: `HTTP ${p.status}` }));
-  }
-  return { status: "timeout", error: "worker did not answer" };
-}
-
-function toBase64(bytes) {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  }
-  return btoa(binary);
-}
-
 async function caBusy(label, fn) {
   const buttons = [$("caUploadBtn"), $("caRemoveBtn")];
   buttons.forEach((b) => { b.disabled = true; });
@@ -217,11 +189,13 @@ async function caBusy(label, fn) {
 }
 
 async function uploadCa(file) {
-  if (file.size > CA_MAX_BYTES) {
-    showMessage(`${file.name} is larger than ${CA_MAX_BYTES / 1024} KiB.`, true);
+  let data;
+  try {
+    data = await readCaFile(file);
+  } catch (e) {
+    showMessage(`Cannot use ${file.name}: ${e.message}.`, true);
     return;
   }
-  const data = toBase64(new Uint8Array(await file.arrayBuffer()));
   const result = await caBusy("Uploading…", () =>
     workerAction("POST", `/api/endpoints/${ENDPOINT_ID}/ca`, { data_b64: data }));
   if (result.status !== "ok") {
@@ -249,6 +223,51 @@ async function refresh() {
   await loadHistory(false);
 }
 
+// Connect IP: shown only for endpoints added with one; empty removes it (DNS again).
+function connectIpNode() {
+  if (!editingIp) {
+    return el("span", {}, el("code", {}, endpoint.connect_ip), " ",
+      el("button", { type: "button", class: "btn btn-outline btn-sm", id: "ipEditBtn",
+        onclick: () => { editingIp = true; renderSummary(shownCheck); $("ipEdit").focus(); } }, "Edit Connect IP"));
+  }
+  const input = el("input", { id: "ipEdit", class: "input input-sm ip-edit", value: endpoint.connect_ip,
+    maxlength: "45", "aria-label": "Connect IP", placeholder: "empty: resolve by DNS" });
+  const form = el("form", { class: "inline-form", onsubmit: (event) => { event.preventDefault(); saveConnectIp(input.value.trim()); } },
+    input, " ",
+    el("button", { type: "submit", class: "btn btn-primary btn-sm", id: "ipSaveBtn" }, "Save"), " ",
+    el("button", { type: "button", class: "btn btn-outline btn-sm",
+      onclick: () => { editingIp = false; renderSummary(shownCheck); } }, "Cancel"));
+  return form;
+}
+
+async function saveConnectIp(value) {
+  if (value === endpoint.connect_ip) {
+    editingIp = false;
+    renderSummary(shownCheck);
+    return;
+  }
+  if (!value && !confirm("Remove the connect IP? The host will be resolved by DNS on every check.")) return;
+  $("ipSaveBtn").disabled = true;
+  $("ipSaveBtn").textContent = "Saving…";
+  const result = await workerAction("PATCH", `/api/endpoints/${ENDPOINT_ID}`, { connect_ip: value || null });
+  if (result.status === "exists") {
+    showMessage(`${endpoint.host}:${endpoint.port}${value ? ` via ${value}` : ""} is already monitored ` +
+      `(endpoint #${result.data.endpoint_id}).`, true);
+  } else if (result.status !== "ok") {
+    showMessage(`Cannot change the connect IP: ${result.error || result.status}`, true);
+  } else {
+    editingIp = false;
+    await refresh();
+    showMessage(value ? `Connect IP changed to ${value}; the endpoint was checked again.`
+      : "Connect IP removed; the endpoint was checked again.");
+    return;
+  }
+  if ($("ipSaveBtn")) {
+    $("ipSaveBtn").disabled = false;
+    $("ipSaveBtn").textContent = "Save";
+  }
+}
+
 // -- data ------------------------------------------------------------------------------
 
 async function getJson(url) {
@@ -267,6 +286,7 @@ async function loadCheck(checkId) {
     $("title").textContent = target(endpoint);
     renderCustomCa();
     shownCheckId = data.check ? data.check.id : null;
+    shownCheck = data.check;
     renderSummary(data.check);
     renderLeaf(data.check);
     renderChains(data.check);

@@ -82,7 +82,7 @@ with `build:` come with Phase 8. `sqlite` tool service in `profiles: [tools]`: w
 edge is attached to `frontend` only because Docker cannot publish a port from an internal
 network; HAProxy itself makes no outbound connections. HAProxy (`docker/edge/haproxy.cfg`):
 methods `GET HEAD POST PATCH DELETE` only (`405`), `Content-Length` > 4 KiB → `413` (32 KiB on
-`/api/endpoints/<id>/ca` only, D47), 200
+`POST /api/endpoints` and `/api/endpoints/<id>/ca` only, D47), 200
 requests per 10 s per client (`429`), `X-Forwarded-For` replaced, `Server` header removed,
 web re-resolved through Docker DNS after a recreate; logs to stdout only denied requests and
 errors (`option dontlog-normal`), web logs every request in `access.log`.
@@ -111,8 +111,9 @@ Request:
 
 | Action | Params | Result |
 |---|---|---|
-| `add_endpoint` | `host`, `port`, `connect_ip` (optional) | new endpoint id |
+| `add_endpoint` | `host`, `port`, `connect_ip` (optional), `ca_b64` (optional custom CA, as in `set_endpoint_ca`) | new endpoint id; `rejected` if the CA file is not usable (nothing added); a duplicate keeps its own CA |
 | `update_endpoint` | `endpoint_id`, `enabled` (bool) | ok |
+| `set_connect_ip` | `endpoint_id`, `connect_ip` (optional; missing removes it) | `connect_ip`, `check_id`; target policy applies, `exists` if another endpoint has that host, port and IP; id, history and alert state are kept |
 | `delete_endpoint` | `endpoint_id` | ok (hard delete, cascades) |
 | `check_endpoint` | `endpoint_id` | check id |
 | `adhoc_check` | `host`, `port`, `connect_ip` (optional) | check summary (not stored) |
@@ -123,7 +124,8 @@ Request:
 
 Worker validation (everything else is rejected and logged):
 
-- file ≤ 4 KiB (≤ 32 KiB for `set_endpoint_ca` only, D47), valid JSON object, no unknown keys;
+- file ≤ 4 KiB (≤ 32 KiB for `add_endpoint` and `set_endpoint_ca` only, D47), valid JSON
+  object, no unknown keys;
 - `v == 1`; `id` matches the UUID4 regex and equals the file name;
 - `action` from the allow list; params checked per action: `endpoint_id` a positive `int`
   (not `bool`), `enabled` a real `bool`, `host`/`port`/`connect_ip` by the target policy (§6);
@@ -171,8 +173,8 @@ answers `202 {"request_id"}`; the UI polls `GET /api/requests/<id>` (`202 {"stat
 | Method and path | Action / response |
 |---|---|
 | `GET /api/endpoints` | endpoints with the latest check, alert state, worker status |
-| `POST /api/endpoints` `{host, port?, connect_ip?}` | `add_endpoint` (port 443 by default, empty `connect_ip` = none) |
-| `PATCH /api/endpoints/<id>` `{enabled}` | `update_endpoint` |
+| `POST /api/endpoints` `{host, port?, connect_ip?, ca_b64?}` | `add_endpoint` (port 443 by default, empty `connect_ip` = none, `ca_b64` a custom CA file, D48) |
+| `PATCH /api/endpoints/<id>` `{enabled}` or `{connect_ip}` | `update_endpoint`, or `set_connect_ip` (empty or `null` removes the connect IP) |
 | `DELETE /api/endpoints/<id>` | `delete_endpoint` |
 | `POST /api/endpoints/<id>/check` | `check_endpoint` |
 | `POST /api/endpoints/import` `{rows: [{host, port?, connect_ip?}]}` | `import_endpoints`; the UI reads the CSV file and sends chunks of at most 20 rows (D43) |
@@ -191,7 +193,7 @@ answers `202 {"request_id"}`; the UI polls `GET /api/requests/<id>` (`202 {"stat
 | `GET /metrics`, `GET /health` | metrics (§11); `200` or `503` when the DB is not readable |
 
 State-changing requests need `X-Requested-By: ssl-monitor` (`403` otherwise) and a JSON body
-(`415`); bodies over 4 KiB (32 KiB for the custom CA upload) get `413`; a full queue `429`; a missing `ipc` directory `503`.
+(`415`); bodies over 4 KiB (32 KiB for `POST /api/endpoints` and the custom CA upload) get `413`; a full queue `429`; a missing `ipc` directory `503`.
 
 ## 6. Target policy (SSRF control, worker side)
 

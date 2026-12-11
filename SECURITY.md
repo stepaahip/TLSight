@@ -25,8 +25,8 @@ target design ([docs/architecture.md](docs/architecture.md)) separates privilege
 - **web** is read-only, has no internet access and holds no secrets.
 - **edge** is the only published port, bound to `127.0.0.1`.
 
-Input limits: request bodies and request/result files ≤ 4 KiB (a custom CA upload ≤ 32 KiB,
-on its own route only), strict per-field validation in
+Input limits: request bodies and request/result files ≤ 4 KiB (requests that may carry a custom
+CA file, add and CA upload, ≤ 32 KiB), strict per-field validation in
 the worker, `X-Requested-By` on state-changing requests, `TRUSTED_HOSTS` on every route, CSP
 without inline code. At most `MAX_ENDPOINTS` (default 1000) endpoints; a CSV import is at most
 500 rows / 64 KiB and every row passes the same checks as a manual add. The CSV export

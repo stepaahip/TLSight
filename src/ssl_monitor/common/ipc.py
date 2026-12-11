@@ -24,9 +24,9 @@ from ssl_monitor.common.clock import from_iso, to_iso
 
 PROTOCOL_VERSION = 1
 MAX_FILE_BYTES = 4096
-# Only set_endpoint_ca carries a file (custom CA, D47): its request may be up to 32 KiB.
+# Only the actions that may carry a custom CA file (D47) may be up to 32 KiB.
 MAX_LARGE_FILE_BYTES = 32 * 1024
-LARGE_ACTIONS = frozenset({"set_endpoint_ca"})
+LARGE_ACTIONS = frozenset({"add_endpoint", "set_endpoint_ca"})
 MAX_CA_B64_CHARS = 30000  # base64 of at most ~22 KiB of PEM or DER
 _B64_RE = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
 FUTURE_SKEW_SECONDS = 5  # web and worker share the host clock; allow rounding only
@@ -55,8 +55,11 @@ class _Param:
 
 _TARGET = {"host": _Param("host"), "port": _Param("port"), "connect_ip": _Param("ip", False)}
 ACTIONS: dict[str, dict[str, _Param]] = {
-    "add_endpoint": _TARGET,
+    # ca_b64: optional custom CA set together with the new endpoint, before its first check.
+    "add_endpoint": {**_TARGET, "ca_b64": _Param("b64", False)},
     "update_endpoint": {"endpoint_id": _Param("endpoint_id"), "enabled": _Param("bool")},
+    # Change or remove (null) the connect IP; the endpoint keeps its id and history.
+    "set_connect_ip": {"endpoint_id": _Param("endpoint_id"), "connect_ip": _Param("ip", False)},
     "delete_endpoint": {"endpoint_id": _Param("endpoint_id")},
     "check_endpoint": {"endpoint_id": _Param("endpoint_id")},
     "adhoc_check": _TARGET,
@@ -260,7 +263,7 @@ def validate_request(data: bytes, file_id: str, *, now: datetime, ttl_seconds: i
     if not isinstance(action, str) or action not in ACTIONS:
         raise RequestRejected("unknown action")
     if len(data) > max_request_bytes(action):
-        raise RequestRejected(f"file is larger than {MAX_FILE_BYTES} bytes")
+        raise RequestRejected(f"file is larger than {max_request_bytes(action)} bytes")
     try:
         created_at = from_iso(obj["created_at"]) if isinstance(obj["created_at"], str) else None
     except ValueError:
