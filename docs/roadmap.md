@@ -374,8 +374,8 @@ Branch `feature/phase5-details` (batch 2, owner answers D45, D46).
       "Show more", a click opens that check); ✓/✗ next to days left in the table. Verified:
       headless Chrome on seeded data (trusted, untrusted, hostname mismatch, failed, 60-check
       history with a renewal and an outage): all 16 download links `200`, no console errors.
-- [~] Manual check against real hosts on the owner's host (migration `002` with a backup,
-      trust of the 11 public hosts). Pending.
+- [x] Manual check against real hosts on the owner's host (migration `002` with a backup,
+      trust of the 11 public hosts, page, downloads). Verified by the owner 2026-12-11.
 
 ## Phase 6 — Alerts and reliability
 
@@ -393,9 +393,9 @@ Branch `feature/phase5-details` (batch 2, owner answers D45, D46).
       as a breaking change in CHANGELOG); `docs/metrics.md` with example Prometheus alert rules
       (e.g. `ssl_cert_not_after_timestamp_seconds - time() < 14 * 86400`, stale worker heartbeat).
 - [ ] Business events (architecture §11); version in UI, metrics and first log line.
-- [~] Worker heartbeat visible in UI: a red banner on both pages when the heartbeat is older
+- [x] Worker heartbeat visible in UI: a red banner on both pages when the heartbeat is older
       than 3 minutes or missing (age computed by web, not the browser clock). Verified in
-      headless Chrome (missing heartbeat). Pending: real host (stop the worker for 3+ min).
+      headless Chrome (missing heartbeat); owner's host: worker stopped for 3+ min (2026-12-11).
 
 ## Phase 8 — Release pipeline → v1.0.0 (MVP)
 
