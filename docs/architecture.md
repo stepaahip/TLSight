@@ -68,8 +68,8 @@ Starlette + Uvicorn would mean a rewrite without a security gain for this size.
 | healthcheck | `GET /edge-health` (HAProxy `monitor-uri`, edge itself) | `GET /health` (Python `http.client`, `Host: localhost`) | heartbeat file age in `/tmp` (< 120 s) |
 | `depends_on` | web healthy | worker healthy (schema migrated) | – |
 
-Networks have fixed subnets (D23): `app` `10.30.10.0/24`, `frontend` `10.30.11.0/24`,
-`egress` `10.30.12.0/24`, changeable with `APP_SUBNET`, `FRONTEND_SUBNET`, `EGRESS_SUBNET`.
+Networks have fixed subnets (D23): `app` `192.168.250.0/24`, `frontend` `192.168.251.0/24`,
+`egress` `192.168.252.0/24`, changeable with `APP_SUBNET`, `FRONTEND_SUBNET`, `EGRESS_SUBNET`.
 Compose passes the same values to the worker as `DOCKER_SUBNETS` (§6).
 
 Common: fixed project `name: ssl-monitor`, `restart: unless-stopped`, `stop_grace_period: 30s`,

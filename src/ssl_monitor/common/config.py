@@ -23,7 +23,7 @@ DEFAULT_TRUSTED_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 DEFAULT_ALLOWED_PORTS = (443, 8443)
 DEFAULT_ALERT_THRESHOLDS_DAYS = (30, 14, 7, 1)
 # Compose network subnets (roadmap D23); Compose passes the same values to the worker.
-DEFAULT_DOCKER_SUBNETS = ("10.30.10.0/24", "10.30.11.0/24", "10.30.12.0/24")
+DEFAULT_DOCKER_SUBNETS = ("192.168.250.0/24", "192.168.251.0/24", "192.168.252.0/24")
 # Path of the Docker secret file, not a secret itself.
 DEFAULT_SMTP_PASSWORD_FILE = "/run/secrets/smtp_password"  # noqa: S105
 SMTP_TLS_MODES: tuple[SmtpTls, ...] = ("starttls", "ssl", "none")

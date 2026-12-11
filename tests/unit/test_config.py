@@ -76,7 +76,7 @@ def test_worker_values():
         ({"DB_PATH": "data/app.db"}, "must be an absolute path"),
         ({"ALERT_THRESHOLDS_DAYS": "30,0"}, "threshold 0 is outside"),
         ({"LOG_LEVEL": "TRACE"}, "LOG_LEVEL"),
-        ({"ALLOWED_PRIVATE_NETWORKS": "10.30.0.0/16"}, "overlaps the Compose network"),
+        ({"ALLOWED_PRIVATE_NETWORKS": "192.168.0.0/16"}, "overlaps the Compose network"),
         (
             {"DOCKER_SUBNETS": "10.9.0.0/24", "ALLOWED_PRIVATE_NETWORKS": "10.0.0.0/8"},
             "10.0.0.0/8 overlaps the Compose network 10.9.0.0/24",
@@ -93,11 +93,14 @@ def test_worker_invalid(env, message):
 def test_docker_subnets_and_endpoint_limit():
     default = load_worker_config({})
     assert [str(n) for n in default.docker_subnets] == [
-        "10.30.10.0/24",
-        "10.30.11.0/24",
-        "10.30.12.0/24",
+        "192.168.250.0/24",
+        "192.168.251.0/24",
+        "192.168.252.0/24",
     ]
     assert default.max_endpoints == 1000
+    # D23: the owner's internal networks do not overlap the default Compose subnets (D44).
+    owner = load_worker_config({"ALLOWED_PRIVATE_NETWORKS": "10.29.0.0/16,10.30.0.0/16"})
+    assert len(owner.allowed_private_networks) == 2
 
     c = load_worker_config(
         {

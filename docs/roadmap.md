@@ -53,7 +53,7 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D41 (2026-12-10) | New web UI: native `title` tooltips (no JS library); temporary "Send test email" button in the header (removed later); ad hoc check stays API only (endpoint page in Phase 5); a row shows "working…" until the worker answers, 30 s timeout → "worker did not answer"; table auto-refresh every 60 s; delete asks for confirmation | Owner decisions for step 2f |
 | D42 (2026-12-11) | No copy of the target policy in web; the worker is the only place that applies it | The worker answers in under a second; a second copy would drift |
 | D43 (2026-12-11) | CSV import and export. Format `host;port;connect_ip` (port default 443, connect IP optional), `;` or `,`, optional header, `#` comments and empty lines skipped, at most 500 rows and 64 KiB; the rules are shown on an ⓘ icon. Imported rows are added without waiting for checks; the worker checks new endpoints in the background and the UI reports failed checks as they arrive. Manual Add still checks at once. Export: all endpoints in the same format | Owner request: a large list is added in seconds, not minutes |
-| D44 (2026-12-11) | Compose networks on fixed subnets, changeable in `.env` (`APP_SUBNET`, `FRONTEND_SUBNET`, `EGRESS_SUBNET`); the worker refuses to start when `ALLOWED_PRIVATE_NETWORKS` overlaps them | D23: allowing internal networks must never reach the project's own containers |
+| D44 (2026-12-11) | Compose networks on fixed subnets `192.168.250.0/24` (app), `192.168.251.0/24` (frontend), `192.168.252.0/24` (egress), outside the D23 ranges; changeable in `.env` (`APP_SUBNET`, `FRONTEND_SUBNET`, `EGRESS_SUBNET`); the worker refuses to start when `ALLOWED_PRIVATE_NETWORKS` overlaps them | D23: allowing internal networks must never reach the project's own containers |
 | D29 (2026-12-08) | Basic target policy moves from Phase 4 into Phase 2 step 2c: ports `ALLOWED_PORTS` (443, 8443), loopback/link-local/multicast/reserved always denied, private ranges denied except `ALLOWED_PRIVATE_NETWORKS` (D23). DNS is resolved fresh on **every** check; the worker connects to the address it has just validated (no second lookup), so DNS changes are followed | Without it the worker would be an open SSRF proxy once it is the only component with network |
 | D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
@@ -314,7 +314,8 @@ one question round, one real-host check). Most items were built in Phase 2 (2c�
       `test_state_change_needs_header`, import route included; real host through edge (2g).
 - [~] Compose networks with fixed subnets outside `ALLOWED_PRIVATE_NETWORKS` (D23, D44); the
       worker refuses to start if they overlap (`DOCKER_SUBNETS`). Done: Compose `ipam`
-      subnets, config check, tests. Pending: subnet choice (D44), real-host check.
+      subnets `192.168.250–252.0/24` (D44), config check, tests (D23 ranges accepted with the
+      defaults). Pending: real-host check.
 - [x] Target policy in the worker (architecture §6), D11, D12 and D23 — built in Phase 2 step
       2c (D29). The web-side copy is dropped (D42). Verified: `test_targets.py` (denied ranges,
       mapped IPv6, DNS returning a private address, bad hostnames, ports).

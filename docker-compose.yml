@@ -78,7 +78,7 @@ services:
       RUN_ON_STARTUP: ${RUN_ON_STARTUP:-true}
       ALLOWED_PORTS: ${ALLOWED_PORTS:-443,8443}
       ALLOWED_PRIVATE_NETWORKS: ${ALLOWED_PRIVATE_NETWORKS:-}
-      DOCKER_SUBNETS: ${APP_SUBNET:-10.30.10.0/24},${FRONTEND_SUBNET:-10.30.11.0/24},${EGRESS_SUBNET:-10.30.12.0/24}
+      DOCKER_SUBNETS: ${APP_SUBNET:-192.168.250.0/24},${FRONTEND_SUBNET:-192.168.251.0/24},${EGRESS_SUBNET:-192.168.252.0/24}
       MAX_ENDPOINTS: ${MAX_ENDPOINTS:-1000}
       ALERT_THRESHOLDS_DAYS: ${ALERT_THRESHOLDS_DAYS:-30,14,7,1}
       ALERT_ERROR_AFTER_FAILURES: ${ALERT_ERROR_AFTER_FAILURES:-3}
@@ -114,13 +114,13 @@ networks:
   app:
     internal: true # no route outside: web cannot reach the internet
     ipam:
-      config: [{ subnet: "${APP_SUBNET:-10.30.10.0/24}" }]
+      config: [{ subnet: "${APP_SUBNET:-192.168.250.0/24}" }]
   frontend: # only for edge's published port
     ipam:
-      config: [{ subnet: "${FRONTEND_SUBNET:-10.30.11.0/24}" }]
+      config: [{ subnet: "${FRONTEND_SUBNET:-192.168.251.0/24}" }]
   egress: # worker's outbound connections (checks, SMTP)
     ipam:
-      config: [{ subnet: "${EGRESS_SUBNET:-10.30.12.0/24}" }]
+      config: [{ subnet: "${EGRESS_SUBNET:-192.168.252.0/24}" }]
 
 volumes:
   data:
