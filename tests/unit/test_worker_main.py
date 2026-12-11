@@ -201,3 +201,15 @@ def test_main_starts_and_stops(monkeypatch, tmp_path):
     log_text = (tmp_path / "logs" / "worker.log").read_text()
     assert "event=worker_ready schema_version=1" in log_text
     assert "event=stop component=worker" in log_text
+
+
+def test_cycle_keeps_heartbeat_between_endpoints(db, tmp_path):
+    loop, worker, _, requests = make_loop(db, tmp_path)
+    loop.tick()
+    heartbeat = tmp_path / "heartbeat"
+    heartbeat.unlink()
+
+    worker.between()  # what run_cycle calls after each endpoint
+
+    assert heartbeat.exists()
+    assert len(requests) == 2

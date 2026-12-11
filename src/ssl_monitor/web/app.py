@@ -10,20 +10,22 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+import time
 from typing import Any
 
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, g, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 
 from ssl_monitor.common import ipc
 from ssl_monitor.common.clock import utc_now
 from ssl_monitor.common.config import WebConfig, load_web_config
 from ssl_monitor.common.db import connect_ro
-from ssl_monitor.common.logs import log_startup, setup_logging
+from ssl_monitor.common.logs import ACCESS_LOGGER, log_startup, setup_access_log, setup_logging
 from ssl_monitor.common.version import build_info
 from ssl_monitor.web import metrics, queries
 
 log = logging.getLogger("ssl_monitor.web")
+access_log = logging.getLogger(ACCESS_LOGGER)
 
 REQUESTED_BY_HEADER = "X-Requested-By"
 REQUESTED_BY_VALUE = "ssl-monitor"
@@ -72,6 +74,7 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
     if configure_logging:
         # Opened here, in the Gunicorn worker process (one writer per file, architecture §11).
         setup_logging(config.log, "app.log")
+        setup_access_log(config.log, "access.log")
         log_startup(log, "web", build)
 
     app = Flask(__name__, template_folder="templates", static_folder="static")
@@ -108,6 +111,10 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
     # -- request guards and headers -----------------------------------------------------
 
     @app.before_request
+    def start_timer() -> None:
+        g.started = time.monotonic()
+
+    @app.before_request
     def require_header() -> tuple[Response, int] | None:
         if request.method in STATE_CHANGING:
             if request.headers.get(REQUESTED_BY_HEADER) != REQUESTED_BY_VALUE:
@@ -127,6 +134,16 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
             response.headers.setdefault(name, value)
         if request.path.startswith("/api/") or request.path in ("/metrics", "/health"):
             response.headers["Cache-Control"] = "no-store"
+        # Path only (no query string); the client is edge, X-Forwarded-For has the browser.
+        access_log.info(
+            'client=%s method=%s path="%s" status=%s bytes=%s duration_ms=%s',
+            request.headers.get("X-Forwarded-For", request.remote_addr),
+            request.method,
+            request.path[:200],
+            response.status_code,
+            response.calculate_content_length() if not response.is_streamed else "-",
+            int((time.monotonic() - g.get("started", time.monotonic())) * 1000),
+        )
         return response
 
     @app.errorhandler(ipc.RequestRejected)

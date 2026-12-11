@@ -54,27 +54,37 @@ Existing code is Flask; the web part becomes small (read-only views, request fil
 has `TRUSTED_HOSTS` for the Host allow list, Jinja2 auto-escapes, no async stack is needed.
 Starlette + Uvicorn would mean a rewrite without a security gain for this size.
 
-## 4. Compose layout (target)
+## 4. Compose layout
 
 | Setting | edge | web | worker |
 |---|---|---|---|
-| `user` | haproxy image user (non-root) | `10001:10001` | `10001:10001` |
+| user (image `USER`) | `haproxy` (UID 99, image user) | `10001:10001` | `10001:10001` |
 | `read_only: true` + `tmpfs: /tmp` | yes | yes | yes |
 | `cap_drop: [ALL]`, `no-new-privileges:true` | yes | yes | yes |
-| `ports` | `127.0.0.1:${APP_PORT:-8080}:8000` | – | – |
-| `networks` | `frontend`, `app` | `app` | `egress` |
+| `ports` | `127.0.0.1:${APP_PORT:-8080}:8080` | – | – |
+| `networks` | `frontend`, `app` | `app` (internal) | `egress` |
 | volumes | – | `data:/data:ro`, `ipc:/ipc`, `./logs/web:/logs` | `data:/data`, `ipc:/ipc`, `./logs/worker:/logs` |
 | `secrets` | – | – | `smtp_password` |
-| healthcheck | HTTP to web via proxy | `GET /health` (Python urllib) | heartbeat file age in `/tmp` |
+| healthcheck | `GET /edge-health` (HAProxy `monitor-uri`, edge itself) | `GET /health` (Python `http.client`, `Host: localhost`) | heartbeat file age in `/tmp` (< 120 s) |
 | `depends_on` | web healthy | worker healthy (schema migrated) | – |
 
 Common: fixed project `name: ssl-monitor`, `restart: unless-stopped`, `stop_grace_period: 30s`,
-logging `json-file` with `max-size: 10m`, `max-file: 3`. Images pinned by tag + digest.
-`docker-compose.yml` uses published images; `docker-compose.dev.yml` adds `build:` with local
-image names. Optional `sqlite` tool service in a `profiles: [tools]` section: DB mounted `:ro`,
-`network_mode: none`.
+logging `json-file` with `max-size: 10m`, `max-file: 3`. Base images pinned by tag + digest.
+Until images are published (Phase 8) `docker-compose.yml` builds them locally (`build:`, image
+names `ssl-monitor-<component>:local`); a published-image file and `docker-compose.dev.yml`
+with `build:` come with Phase 8. `sqlite` tool service in `profiles: [tools]`: web image,
+`python -m sqlite3`, DB mounted `:ro`, `network_mode: none`.
 
-`web` and `worker` share UID `10001` because they share the `ipc` volume.
+edge is attached to `frontend` only because Docker cannot publish a port from an internal
+network; HAProxy itself makes no outbound connections. HAProxy (`docker/edge/haproxy.cfg`):
+methods `GET HEAD POST PATCH DELETE` only (`405`), `Content-Length` > 4 KiB → `413`, 200
+requests per 10 s per client (`429`), `X-Forwarded-For` replaced, `Server` header removed,
+web re-resolved through Docker DNS after a recreate; logs to stdout only denied requests and
+errors (`option dontlog-normal`), web logs every request in `access.log`.
+
+`web` and `worker` share UID `10001` because they share the `ipc` volume. Host directories
+mounted into them (`./logs/*`, the secret file) must be readable or writable by UID 10001:
+bind mounts keep host ownership (see §11 and `docs/configuration.md`).
 
 ## 5. Request-file protocol (web → worker)
 

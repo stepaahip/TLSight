@@ -56,7 +56,12 @@ class Loop:
         self.next_db_heartbeat = now
         self.next_alert_retry = now + ALERT_RETRY_SECONDS
 
-    def tick(self) -> None:
+    def _housekeeping(self) -> None:
+        """Heartbeat file, DB heartbeat (throttled) and request files.
+
+        Runs every tick and between endpoints of a cycle, so a long cycle stays healthy and
+        UI requests are answered during it.
+        """
         now = self.clock()
         self.heartbeat_file.touch()
         if now >= self.next_db_heartbeat:
@@ -64,8 +69,12 @@ class Loop:
                 store.record_heartbeat(conn, to_iso(utc_now()))
             self.next_db_heartbeat = now + DB_HEARTBEAT_SECONDS
         self.process_requests()
+
+    def tick(self) -> None:
+        now = self.clock()
+        self._housekeeping()
         if now >= self.next_cycle:
-            self.worker.run_cycle(self.stop, between=self.process_requests)
+            self.worker.run_cycle(self.stop, between=self._housekeeping)
             self.next_cycle = self.clock() + self.worker.config.check_interval_seconds
             self.next_alert_retry = self.clock() + ALERT_RETRY_SECONDS
         elif now >= self.next_alert_retry:

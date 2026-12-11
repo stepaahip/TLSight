@@ -25,18 +25,15 @@ target design ([docs/architecture.md](docs/architecture.md)) separates privilege
 - **web** is read-only, has no internet access and holds no secrets.
 - **edge** is the only published port, bound to `127.0.0.1`.
 
-## Known limitations (current state, v0.1.x)
+## Known limitations (current state, v0.2.x)
 
 - **No authentication.** The UI and API are published on `127.0.0.1` only. Do not expose them to
   a network until TLS and authentication on `edge` exist (roadmap Phase 9).
-- **No target policy yet.** The legacy web process connects to any host and port given to it
-  (`/api/check`, `/api/endpoints`). Anyone who can reach the UI can make the server open TCP
-  connections (SSRF). Fixed in Phases 2 and 4.
-- **No CSRF / Host header checks yet** (Phase 4).
-- **Legacy SMTP storage.** The SMTP password is stored in SQLite encrypted with `FERNET_KEY`,
-  and the key sits in the same container. Replaced by a Docker secret file in Phase 2.
-- Containers run as root with a writable filesystem (Phase 3).
-- Trust status is not checked: certificates are read without verification (Phase 5).
+- Trust status is not checked yet: certificates are read without verification and shown as
+  read (Phase 5). The SMTP connection itself is verified.
+- edge is attached to a non-internal network because Docker cannot publish a port otherwise;
+  HAProxy makes no outbound connections.
+- Images are built locally; signed, published images come with Phase 8.
 
 ## Handling secrets
 

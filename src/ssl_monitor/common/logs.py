@@ -72,6 +72,39 @@ def setup_logging(
     return root
 
 
+ACCESS_LOGGER = "ssl_monitor.access"
+
+
+def setup_access_log(
+    config: LogConfig, file_name: str = "access.log", *, stream: TextIO | None = None
+) -> logging.Logger:
+    """Web access log: its own rotated file + stdout, not repeated in app.log.
+
+    Written by the Flask app in the single Gunicorn worker (Gunicorn's own access log is
+    off: it cannot rotate). Raises LogSetupError.
+    """
+    path = os.path.join(config.dir, file_name)
+    try:
+        file_handler = _RotatingFileHandler(
+            path, maxBytes=config.max_bytes, backupCount=config.backup_count, encoding="utf-8"
+        )
+    except OSError as exc:
+        raise LogSetupError(f"cannot open {path}: {exc.strerror}") from exc
+    formatter = _UtcFormatter(FORMAT, DATE_FORMAT)
+    masking = SecretMaskingFilter()
+    logger = logging.getLogger(ACCESS_LOGGER)
+    for handler in list(logger.handlers):
+        logger.removeHandler(handler)
+        handler.close()
+    for handler in (file_handler, logging.StreamHandler(stream or sys.stdout)):
+        handler.setFormatter(formatter)
+        handler.addFilter(masking)
+        logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    return logger
+
+
 def log_startup(logger: logging.Logger, component: str, build: BuildInfo) -> None:
     """First log line: component, version, commit, build date (architecture §11)."""
     logger.info(

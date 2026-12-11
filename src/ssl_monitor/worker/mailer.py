@@ -24,9 +24,13 @@ def _password(smtp: SmtpConfig) -> str | None:
         return None
     try:
         with open(smtp.password_file, encoding="utf-8") as f:
-            return f.read().strip() or None
+            password = f.read().strip()
     except OSError as exc:
         raise MailError(f"SMTP password file {smtp.password_file}: {exc.strerror}") from None
+    if not password:
+        # Fail before connecting: a server would only answer "530 authentication required".
+        raise MailError(f"SMTP_USER is set but the password file {smtp.password_file} is empty")
+    return password
 
 
 def send(smtp: SmtpConfig, subject: str, body: str) -> None:
@@ -55,7 +59,7 @@ def send(smtp: SmtpConfig, subject: str, body: str) -> None:
             if smtp.tls == "starttls":
                 client.starttls(context=context)
                 client.ehlo()
-            if smtp.user and password:
+            if password is not None:
                 client.login(smtp.user, password)
             client.send_message(message)
     except smtplib.SMTPAuthenticationError as exc:

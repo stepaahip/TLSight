@@ -88,3 +88,12 @@ def test_starttls_verifies_server_certificate(tmp_path):
         send(smtp(server.port, tls="starttls"), "s", "b")
 
     assert server.messages == []
+
+
+def test_empty_password_file_fails_before_connecting(tmp_path):
+    secret = tmp_path / "smtp_password"
+    secret.write_text("\n")
+
+    with pytest.raises(MailError, match=r"password file .* is empty"):
+        # Port 9 (discard) would refuse; the error proves no connection was attempted.
+        send(smtp(9, user="me@example.test", password_file=str(secret)), "s", "b")

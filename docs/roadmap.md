@@ -233,31 +233,54 @@ protocol · 2f new web · 2g Compose switch, remove `app/`, real-host check.
       read-only bind mount with `DELETE` journal mode: tested on a read-only directory (2b),
       the real `:ro` volume is checked in 2g. A locked DB answers `503`, not a crash.
 
-- [~] SMTP password from secret file (D9), SMTP settings from env, nothing in the DB: done in
-      the worker (2d). Pending: remove Fernet and `FERNET_KEY` with `app/` (2g).
-- [ ] Rename `SCHED_INTERVAL_SECONDS` → `CHECK_INTERVAL_SECONDS` (no compatibility: no
-      deployments to keep); drop the unused `ENABLE_SCHEDULER`.
+- [x] SMTP password from secret file (D9), SMTP settings from env, nothing in the DB; Fernet,
+      `FERNET_KEY` and the legacy `app/` removed (2g). An empty password file with `SMTP_USER`
+      set fails before connecting. Verified: mailer tests; stack run with the secret mounted.
+- [x] `SCHED_INTERVAL_SECONDS` → `CHECK_INTERVAL_SECONDS`, `ENABLE_SCHEDULER` dropped (no
+      compatibility). Verified: `.env.example`, `docs/configuration.md`, Compose.
 - [x] Hard delete via cascade; test that no dependent rows remain (`checks`, `alert_state`,
       `alerts_sent`). Verified: `test_delete_cascades`.
-- [~] `docs/configuration.md` (written in 2a), `.env.example` (at the switch, 2g).
+- [x] `docs/configuration.md` (variables, Compose-only values, host preparation for UID 10001)
+      and `.env.example` rewritten for the new layout (2g).
+- [~] 2g: switch. Done: `docker/web.Dockerfile`, `docker/worker.Dockerfile`, `docker/edge/`
+      (HAProxy 3.4 LTS), `docker-compose.yml` per architecture §4, web `access.log` written by
+      the app, heartbeat kept during long cycles, legacy `app/`, root `Dockerfile`, legacy
+      tests and `prometheus-client` removed, CI builds and scans the three images. Verified
+      locally (2026-12-11, project `ssl-monitor-test`, port 18081, scratch log directories
+      owned by 10001): all three containers healthy; web cannot reach the internet or the
+      worker network, cannot write the DB or its root filesystem; all containers non-root,
+      read-only, `cap_drop ALL`, `no-new-privileges`; only edge publishes, on 127.0.0.1; web
+      image has no worker code; through edge: add (TEST-NET address, allowed only for the
+      test), denied port, test email error, 405/403/400/413, CSP, `Server` removed; data kept
+      after `--force-recreate`; log files 0640 owned by 10001 with the host group; sqlite tool
+      read-only; headless Chrome through edge without console errors; Trivy config clean and
+      0 fixable HIGH/CRITICAL in all three images; 318 tests pass. Pending: the owner's check on
+      the real host, then merge and `v0.2.0`.
 
 Done when: all legacy features work through the new path; web has no code path that writes the
 DB; endpoints added on the real host survive `docker compose up -d --force-recreate`.
 
 ## Phase 3 — Containers and network isolation
 
-- [ ] `docker/web.Dockerfile`, `docker/worker.Dockerfile`: `python:3.14-slim` by tag + digest,
-      non-root UID 10001, `pip uninstall pip` after install, health checks, OCI labels,
-      `APP_VERSION`/`GIT_COMMIT`/`BUILD_DATE` build args last.
-- [ ] `docker/edge/`: HAProxy (official Alpine, digest pinned), `apk upgrade --no-cache`,
-      `haproxy -c` at build; timeouts, security headers, body size limit (D10).
-- [ ] Compose per architecture §4: networks `frontend`, `app` (internal), `egress`; volumes
+Images, edge, Compose and logging were done in step 2g (owner decision 2026-12-11: edge
+together with the switch, otherwise web would need a non-internal network).
+
+- [x] `docker/web.Dockerfile`, `docker/worker.Dockerfile`: `python:3.14-slim` by tag + digest,
+      OS updates, non-root UID 10001, hash-checked install, `pip uninstall pip`, only the
+      component's own package, byte-code at build, health checks, OCI labels, `GIT_COMMIT`/
+      `BUILD_DATE` build args last. Verified: build, Trivy config clean (2g).
+- [x] `docker/edge/`: HAProxy 3.4 LTS (official Alpine, digest pinned), `apk upgrade
+      --no-cache`, image user, timeouts, method allow list, body size limit (D10), rate limit,
+      `Server` header removed; security headers are set by web. Verified: `haproxy -c`, stack
+      run (2g).
+- [x] Compose per architecture §4: networks `frontend`, `app` (internal), `egress`; volumes
       `data`, `ipc`; secret `smtp_password`; `read_only`, `tmpfs`, `cap_drop`,
       `no-new-privileges`, health checks, `depends_on: service_healthy`, log rotation, fixed
-      project name; `docker-compose.dev.yml` with `build:`; `tools` profile with sqlite CLI.
-- [ ] Logging per D15 / architecture §11: file + stdout handlers, rotation settings from env,
-      file handlers opened only in the single Gunicorn worker process; Gunicorn `workers=1`,
-      `gthread`, 8 threads.
+      project name; `tools` profile with the sqlite CLI. `docker-compose.dev.yml` with
+      `build:` moves to Phase 8 (published images); until then the main file builds.
+- [x] Logging per D15 / architecture §11: file + stdout, rotation settings from env, file
+      handlers opened only in the single Gunicorn worker; `access.log` written by the app;
+      Gunicorn `workers=1`, `gthread`, 8 threads, logs to stdout only. Verified: stack run (2g).
 - [ ] Verify on a real host: files appear in `./logs/web` and `./logs/worker` owned by 10001,
       rotation works (lower `LOG_MAX_BYTES` for the test), web cannot write to the worker's
       log directory, `docker compose logs` still shows the same lines.

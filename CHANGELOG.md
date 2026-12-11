@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- New layout (step 2g): edge (HAProxy) is the only published port (`127.0.0.1`); web has a
+  read-only database, no secrets and no internet access (internal network); the worker is the
+  only database writer and network user. All containers run as non-root with a read-only
+  root filesystem, no capabilities and `no-new-privileges`.
+- The SMTP password is a Docker secret file; it is no longer stored in the database, and
+  `FERNET_KEY` is gone.
+- Every check is limited by the target policy (allowed ports, no loopback or private
+  addresses unless allowed), state-changing requests need the `X-Requested-By` header, strict
+  Content Security Policy.
 - Web UI is published on `127.0.0.1` only (was all interfaces, without authentication).
 - SMTP settings, SMTP password and `FERNET_KEY` are no longer passed to the web container.
 - `.gitignore` and `.dockerignore` added: `.env`, secrets, databases and logs are no longer
@@ -63,6 +72,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "Send test email" button, own stylesheet (no Bootstrap, no CDN), strict Content Security
   Policy, `/metrics` without `prometheus_client`. Each check stores all addresses DNS
   returned.
+- Containers (step 2g): `docker/web.Dockerfile`, `docker/worker.Dockerfile`, `docker/edge/`
+  (HAProxy 3.4), new `docker-compose.yml` with `data` and `ipc` volumes, log directories per
+  component, read-only SQL shell (`--profile tools`). Web writes `access.log`.
 - `scripts/dev.sh`: lint and tests in a throwaway Python 3.14 container.
 - Tooling: `pyproject.toml` (ruff with bandit rules, pytest, coverage),
   `requirements/{web,worker,dev}.in` with hashed lock files.
@@ -77,6 +89,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Legacy v0.1.x application (`app/`), its root `Dockerfile` and tests; the scheduler container;
+  `prometheus-client`; Fernet encryption and `FERNET_KEY`; `SCHED_INTERVAL_SECONDS`,
+  `SMTP_STARTTLS`, `SMTP_PASSWORD` and `ENABLE_SCHEDULER` variables. The legacy database is
+  not migrated: endpoints are added again (roadmap D8).
 - APScheduler (never used), duplicate `prometheus_client` requirement, `requirements.txt`.
 - Unused `ssl_cert_check_errors_total` metric (registered, never set).
 - Old Ukrainian README; its verified facts moved to `docs/legacy-notes.md`.

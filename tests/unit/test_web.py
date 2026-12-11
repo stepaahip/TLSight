@@ -2,6 +2,7 @@
 
 import ast
 import json
+import logging
 import os
 import re
 import subprocess
@@ -390,3 +391,14 @@ def test_importing_web_does_not_load_worker_or_smtp():
         env={**os.environ, "PYTHONPATH": str(WEB_SRC.parents[1])},
     )
     assert out.stdout.strip() == "[]"
+
+
+def test_access_log_line(env, caplog):
+    client, _, _ = env
+
+    with caplog.at_level(logging.INFO, logger="ssl_monitor.access"):
+        client.get("/api/endpoints?q=secret", headers={"X-Forwarded-For": "192.0.2.50"})
+
+    [line] = [r.getMessage() for r in caplog.records if r.name == "ssl_monitor.access"]
+    assert line.startswith('client=192.0.2.50 method=GET path="/api/endpoints" status=200')
+    assert "secret" not in line
