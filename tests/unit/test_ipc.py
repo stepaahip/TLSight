@@ -49,7 +49,7 @@ def test_valid_request():
 
 def test_optional_param_defaults_to_none():
     request = validate(raw(action="add_endpoint", params={"host": "a.test", "port": 443}))
-    assert request.params == {"host": "a.test", "port": 443, "connect_ip": None}
+    assert request.params == {"host": "a.test", "port": 443, "connect_ip": None, "ca_b64": None}
 
 
 @pytest.mark.parametrize(

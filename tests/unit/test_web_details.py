@@ -1,6 +1,7 @@
 """Phase 5 web: endpoint page, details API, history paging, certificate downloads."""
 
 import base64
+import dataclasses
 import io
 import re
 import zipfile
@@ -15,7 +16,11 @@ from ssl_monitor.worker.checker import CheckResult, Trust
 from ssl_monitor.worker.x509 import chain_certs, parse_leaf
 from tests.conftest import make_cert
 from tests.unit.test_service import add
-from tests.unit.test_web import env  # noqa: F401 - fixture
+from tests.unit.test_web import (  # noqa: F401 - env is a fixture
+    H,
+    env,
+    pending_requests,
+)
 
 NOW = datetime.now(UTC)
 
@@ -207,4 +212,105 @@ def test_downloads_are_scoped_and_validated(env, chain):  # noqa: F811
     assert (
         client.get(f"/endpoints/{other_id}/checks/{other_check}/chain/presented.pem").status_code
         == 200
+    )
+
+
+# -- custom CA (roadmap D47) ---------------------------------------------------------------
+
+
+def test_custom_ca_requests(env):  # noqa: F811
+    client, _, ipc_dir = env
+    data = base64.b64encode(b"x" * 20000).decode()  # larger than 4 KiB, allowed on this route
+
+    r = client.post("/api/endpoints/3/ca", json={"data_b64": data}, headers=H)
+    assert r.status_code == 202, r.json
+    r = client.delete("/api/endpoints/3/ca", headers=H)
+    assert r.status_code == 202, r.json
+
+    reqs = pending_requests(ipc_dir)
+    assert sorted((q["action"], q["params"]["endpoint_id"]) for q in reqs) == [
+        ("clear_endpoint_ca", 3),
+        ("set_endpoint_ca", 3),
+    ]
+    [setreq] = [q for q in reqs if q["action"] == "set_endpoint_ca"]
+    assert setreq["params"]["data_b64"] == data
+
+
+def test_custom_ca_request_validation(env):  # noqa: F811
+    client, _, ipc_dir = env
+
+    assert client.post("/api/endpoints/3/ca", json={"data_b64": "x"}).status_code == 403
+    r = client.post("/api/endpoints/3/ca", json={"data_b64": "AA==", "x": 1}, headers=H)
+    assert r.status_code == 400
+    r = client.post("/api/endpoints/3/ca", json={"data_b64": "not base64!"}, headers=H)
+    assert r.status_code == 400
+    big = base64.b64encode(b"x" * 40000).decode()
+    assert client.post("/api/endpoints/3/ca", json={"data_b64": big}, headers=H).status_code == 413
+    # Routes without a CA file keep the 4 KiB limit.
+    r = client.post("/api/endpoints/import", json={"rows": ["a" * 5000]}, headers=H)
+    assert r.status_code == 413
+    assert pending_requests(ipc_dir) == []
+
+
+def test_custom_ca_in_list_detail_and_download(env, chain):  # noqa: F811
+    client, db, _ = env
+    _, root = chain
+    endpoint_id = add(db, "a.test")
+    other_id = add(db, "b.test")
+    [ca] = chain_certs((root,))
+    r = result(chain)
+    r = dataclasses.replace(r, trust=dataclasses.replace(r.trust, custom_ca=True))
+    with connect_rw(db) as conn:
+        store.set_endpoint_cas(conn, endpoint_id, (ca,), "2026-12-11T00:00:00Z")
+        store.insert_check(conn, endpoint_id, "2026-12-11T00:00:01Z", "manual", r)
+
+    eps = {e["id"]: e for e in client.get("/api/endpoints").json["endpoints"]}
+    assert eps[endpoint_id]["trust_custom_ca"] is True
+    assert eps[other_id]["trust_custom_ca"] is False
+
+    detail = client.get(f"/api/endpoints/{endpoint_id}").json
+    assert detail["check"]["details"]["trust"]["custom_ca"] is True
+    [item] = detail["endpoint"]["custom_ca"]
+    assert item["fingerprint_sha256"] == ca.fingerprint_sha256
+    assert "Root" in item["subject"]
+    assert "der" not in item
+    assert client.get(f"/api/endpoints/{other_id}").json["endpoint"]["custom_ca"] == []
+
+    fp = ca.fingerprint_sha256
+    r = client.get(f"/endpoints/{endpoint_id}/ca/{fp}.pem")
+    assert r.status_code == 200
+    assert r.data.startswith(b"-----BEGIN CERTIFICATE-----")
+    assert "attachment" in r.headers["Content-Disposition"]
+    assert client.get(f"/endpoints/{other_id}/ca/{fp}.pem").status_code == 404
+    assert client.get(f"/endpoints/999/ca/{fp}.pem").status_code == 404
+    assert client.get(f"/endpoints/{endpoint_id}/ca/{fp[:-1]}g.pem").status_code == 404
+
+
+def test_add_with_custom_ca_and_connect_ip_requests(env):  # noqa: F811
+    client, _, ipc_dir = env
+    data = base64.b64encode(b"x" * 20000).decode()
+
+    r = client.post("/api/endpoints", json={"host": " a.test ", "ca_b64": data}, headers=H)
+    assert r.status_code == 202, r.json
+    r = client.patch("/api/endpoints/3", json={"connect_ip": " 1.1.1.1 "}, headers=H)
+    assert r.status_code == 202, r.json
+    r = client.patch("/api/endpoints/4", json={"connect_ip": ""}, headers=H)
+    assert r.status_code == 202, r.json
+
+    reqs = {
+        q["action"] + str(q["params"].get("endpoint_id", "")): q["params"]
+        for q in pending_requests(ipc_dir)
+    }
+    assert reqs["add_endpoint"] == {"host": "a.test", "port": 443, "ca_b64": data}
+    assert reqs["set_connect_ip3"] == {"endpoint_id": 3, "connect_ip": "1.1.1.1"}
+    assert reqs["set_connect_ip4"] == {"endpoint_id": 4}  # removed: resolved by DNS again
+
+    r = client.patch("/api/endpoints/3", json={"connect_ip": "1.1.1.1", "enabled": True}, headers=H)
+    assert r.status_code == 400
+    r = client.post("/api/endpoints", json={"host": "a.test", "ca_b64": 5}, headers=H)
+    assert r.status_code == 400
+    big = base64.b64encode(b"x" * 40000).decode()
+    assert (
+        client.post("/api/endpoints", json={"host": "a.test", "ca_b64": big}, headers=H).status_code
+        == 413
     )

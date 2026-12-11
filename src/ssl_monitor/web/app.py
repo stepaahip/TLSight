@@ -113,6 +113,9 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
     @app.before_request
     def start_timer() -> None:
         g.started = time.monotonic()
+        # Bodies are ≤ 4 KiB, except those that may carry a custom CA file (D47).
+        if request.endpoint in ("add_endpoint", "set_endpoint_ca"):
+            request.max_content_length = ipc.MAX_LARGE_FILE_BYTES
 
     @app.before_request
     def require_header() -> tuple[Response, int] | None:
@@ -295,7 +298,13 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
 
     @app.post("/api/endpoints")
     def add_endpoint() -> tuple[Response, int]:
-        return submit("add_endpoint", _target_params(body()))
+        # Optional ca_b64: a custom CA set with the endpoint, before its first check (D47).
+        data = body()
+        ca_b64 = data.pop("ca_b64", None)
+        params = _target_params(data)
+        if ca_b64 is not None:
+            params["ca_b64"] = ca_b64
+        return submit("add_endpoint", params)
 
     @app.post("/api/endpoints/import")
     def import_endpoints() -> tuple[Response, int]:
@@ -306,6 +315,30 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
             raise ipc.RequestRejected('body must be {"rows": [...]}')
         rows = [_target_params(r if isinstance(r, dict) else {}) for r in data["rows"]]
         return submit("import_endpoints", {"rows": rows})
+
+    @app.post("/api/endpoints/<int:endpoint_id>/ca")
+    def set_endpoint_ca(endpoint_id: int) -> tuple[Response, int]:
+        # The view name "set_endpoint_ca" raises the body limit to 32 KiB (start_timer).
+        data = body()
+        if set(data) != {"data_b64"}:
+            raise ipc.RequestRejected('body must be {"data_b64": "<base64 of a PEM or DER file>"}')
+        return submit("set_endpoint_ca", {"endpoint_id": endpoint_id, "data_b64": data["data_b64"]})
+
+    @app.delete("/api/endpoints/<int:endpoint_id>/ca")
+    def clear_endpoint_ca(endpoint_id: int) -> tuple[Response, int]:
+        return submit("clear_endpoint_ca", {"endpoint_id": endpoint_id})
+
+    @app.get("/endpoints/<int:endpoint_id>/ca/<fingerprint>.pem")
+    def download_custom_ca(endpoint_id: int, fingerprint: str) -> Response:
+        if not certfiles.FINGERPRINT_RE.fullmatch(fingerprint):
+            abort(404)
+        with connect_ro(config.db_path) as conn:
+            ep = queries.endpoint(conn, endpoint_id)
+            der = queries.custom_ca_der(conn, endpoint_id, fingerprint) if ep else None
+        if ep is None or der is None:
+            abort(404)
+        name = f"{certfiles.safe_name(ep['host'])}-custom-ca-{fingerprint[:8]}.pem"
+        return _attachment(certfiles.pem(der), name, "application/x-pem-file")
 
     @app.get("/api/endpoints/export.csv")
     def export_endpoints() -> Response:
@@ -321,9 +354,19 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
     @app.patch("/api/endpoints/<int:endpoint_id>")
     def update_endpoint(endpoint_id: int) -> tuple[Response, int]:
         data = body()
-        if set(data) != {"enabled"}:
-            raise ipc.RequestRejected('body must be {"enabled": true|false}')
-        return submit("update_endpoint", {"endpoint_id": endpoint_id, "enabled": data["enabled"]})
+        if set(data) == {"enabled"}:
+            return submit(
+                "update_endpoint", {"endpoint_id": endpoint_id, "enabled": data["enabled"]}
+            )
+        if set(data) == {"connect_ip"}:
+            # Empty or null removes the connect IP: the host is resolved by DNS again.
+            ip = data["connect_ip"]
+            if isinstance(ip, str):
+                ip = ip.strip() or None
+            return submit("set_connect_ip", {"endpoint_id": endpoint_id, "connect_ip": ip})
+        raise ipc.RequestRejected(
+            'body must be {"enabled": true|false} or {"connect_ip": "IP"|null}'
+        )
 
     @app.delete("/api/endpoints/<int:endpoint_id>")
     def delete_endpoint(endpoint_id: int) -> tuple[Response, int]:

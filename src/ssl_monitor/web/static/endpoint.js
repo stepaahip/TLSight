@@ -7,6 +7,8 @@ const HISTORY_PAGE = 50;
 let endpoint = null;
 let shownCheckId = null;
 let lastHistoryId = null;
+let editingIp = false;
+let shownCheck = null;
 
 const TRUST_TEXT = {
   trusted: "Trusted (verified to a trusted root, hostname matches)",
@@ -26,10 +28,12 @@ function fact(list, label, value) {
   list.append(el("dt", {}, label), el("dd", {}, value));
 }
 
-function trustNode(status, reason) {
+function trustNode(status, reason, custom) {
   if (!status) return null;
-  const text = TRUST_TEXT[status] + (reason ? `: ${reason}` : "");
-  return el("span", { class: TRUST_CLASS[status] }, `${TRUST_MARK[status]} ${text}`);
+  const mark = custom && status === "trusted" ? "⚙" : TRUST_MARK[status];
+  const text = (custom && status === "trusted" ? "Trusted by the custom CA, hostname matches"
+    : TRUST_TEXT[status] + (custom ? " (custom CA)" : "")) + (reason ? `: ${reason}` : "");
+  return el("span", { class: TRUST_CLASS[status] }, `${mark} ${text}`);
 }
 
 function lines(values) {
@@ -52,6 +56,7 @@ function renderSummary(check) {
   const dl = $("summary");
   dl.replaceChildren();
   fact(dl, "Endpoint", target(endpoint));
+  if (endpoint.connect_ip) fact(dl, "Connect IP", connectIpNode());
   fact(dl, "Enabled", endpoint.enabled ? "yes" : "no (not checked on schedule, no alerts)");
   if (!check) {
     fact(dl, "Status", "not checked yet");
@@ -64,7 +69,8 @@ function renderSummary(check) {
     fact(dl, "Result", el("span", { class: "error-text" }, `⚠ ${check.error}`));
   } else {
     fact(dl, "Days left", String(check.days_left));
-    fact(dl, "Trust", trustNode(check.trust_status, check.details && check.details.trust && check.details.trust.reason));
+    const t = (check.details && check.details.trust) || {};
+    fact(dl, "Trust", trustNode(check.trust_status, t.reason, t.custom_ca));
   }
   fact(dl, "Connected to", check.connected_ip);
   fact(dl, "Resolved by DNS", check.resolved_ips ? lines(check.resolved_ips) : null);
@@ -150,6 +156,118 @@ function historyRow(c) {
     el("td", { class: "nowrap" }, c.connected_ip || ""));
 }
 
+function renderCustomCa() {
+  const cas = endpoint.custom_ca || [];
+  $("caHelp").hidden = cas.length > 0;
+  $("caRemoveBtn").hidden = !cas.length;
+  $("caUploadBtn").textContent = cas.length ? "Replace CA" : "Upload CA";
+  const box = $("caList");
+  box.replaceChildren();
+  if (!cas.length) return;
+  box.append(el("p", { class: "small" }, "This endpoint is verified against these certificates only:"));
+  box.append(el("div", { class: "table-wrap" }, el("table", { class: "table" },
+    el("thead", {}, el("tr", {}, ...["Subject", "Issuer", "Expires (UTC)", "SHA-256", ""].map((h) => el("th", {}, h)))),
+    el("tbody", {}, ...cas.map((c) => el("tr", {},
+      el("td", { class: "small" }, dnNode(c.subject)),
+      el("td", { class: "small" }, dnNode(c.issuer)),
+      el("td", { class: "nowrap" }, fmtTs(c.not_after_utc)),
+      el("td", {}, el("code", { class: "fp", title: c.fingerprint_sha256 }, c.fingerprint_sha256.slice(0, 16) + "…")),
+      el("td", {}, link(`/endpoints/${ENDPOINT_ID}/ca/${c.fingerprint_sha256}.pem`, "PEM"))))))));
+}
+
+async function caBusy(label, fn) {
+  const buttons = [$("caUploadBtn"), $("caRemoveBtn")];
+  buttons.forEach((b) => { b.disabled = true; });
+  const old = $("caUploadBtn").textContent;
+  $("caUploadBtn").textContent = label;
+  try {
+    return await fn();
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+    $("caUploadBtn").textContent = old;
+  }
+}
+
+async function uploadCa(file) {
+  let data;
+  try {
+    data = await readCaFile(file);
+  } catch (e) {
+    showMessage(`Cannot use ${file.name}: ${e.message}.`, true);
+    return;
+  }
+  const result = await caBusy("Uploading…", () =>
+    workerAction("POST", `/api/endpoints/${ENDPOINT_ID}/ca`, { data_b64: data }));
+  if (result.status !== "ok") {
+    showMessage(`Cannot use ${file.name}: ${result.error || result.status}`, true);
+    return;
+  }
+  await refresh();
+  showMessage(`Custom CA set (${result.data.certificates} certificate(s)); the endpoint was checked again.`);
+}
+
+async function removeCa() {
+  if (!confirm("Remove the custom CA? The endpoint will be verified against the public CAs again.")) return;
+  const result = await caBusy("Removing…", () => workerAction("DELETE", `/api/endpoints/${ENDPOINT_ID}/ca`));
+  if (result.status !== "ok") {
+    showMessage(`Cannot remove the custom CA: ${result.error || result.status}`, true);
+    return;
+  }
+  await refresh();
+  showMessage("Custom CA removed; the endpoint was checked again.");
+}
+
+async function refresh() {
+  await loadCheck(null);
+  lastHistoryId = null;
+  await loadHistory(false);
+}
+
+// Connect IP: shown only for endpoints added with one; empty removes it (DNS again).
+function connectIpNode() {
+  if (!editingIp) {
+    return el("span", {}, el("code", {}, endpoint.connect_ip), " ",
+      el("button", { type: "button", class: "btn btn-outline btn-sm", id: "ipEditBtn",
+        onclick: () => { editingIp = true; renderSummary(shownCheck); $("ipEdit").focus(); } }, "Edit Connect IP"));
+  }
+  const input = el("input", { id: "ipEdit", class: "input input-sm ip-edit", value: endpoint.connect_ip,
+    maxlength: "45", "aria-label": "Connect IP", placeholder: "empty: resolve by DNS" });
+  const form = el("form", { class: "inline-form", onsubmit: (event) => { event.preventDefault(); saveConnectIp(input.value.trim()); } },
+    input, " ",
+    el("button", { type: "submit", class: "btn btn-primary btn-sm", id: "ipSaveBtn" }, "Save"), " ",
+    el("button", { type: "button", class: "btn btn-outline btn-sm",
+      onclick: () => { editingIp = false; renderSummary(shownCheck); } }, "Cancel"));
+  return form;
+}
+
+async function saveConnectIp(value) {
+  if (value === endpoint.connect_ip) {
+    editingIp = false;
+    renderSummary(shownCheck);
+    return;
+  }
+  if (!value && !confirm("Remove the connect IP? The host will be resolved by DNS on every check.")) return;
+  $("ipSaveBtn").disabled = true;
+  $("ipSaveBtn").textContent = "Saving…";
+  const result = await workerAction("PATCH", `/api/endpoints/${ENDPOINT_ID}`, { connect_ip: value || null });
+  if (result.status === "exists") {
+    showMessage(`${endpoint.host}:${endpoint.port}${value ? ` via ${value}` : ""} is already monitored ` +
+      `(endpoint #${result.data.endpoint_id}).`, true);
+  } else if (result.status !== "ok") {
+    showMessage(`Cannot change the connect IP: ${result.error || result.status}`, true);
+  } else {
+    editingIp = false;
+    await refresh();
+    showMessage(value ? `Connect IP changed to ${value}; the endpoint was checked again.`
+      : "Connect IP removed; the endpoint was checked again.");
+    return;
+  }
+  if ($("ipSaveBtn")) {
+    $("ipSaveBtn").disabled = false;
+    $("ipSaveBtn").textContent = "Save";
+  }
+}
+
 // -- data ------------------------------------------------------------------------------
 
 async function getJson(url) {
@@ -166,7 +284,9 @@ async function loadCheck(checkId) {
     showWorkerHealth(data.worker);
     document.title = `SSL Monitor – ${endpoint.host}`;
     $("title").textContent = target(endpoint);
+    renderCustomCa();
     shownCheckId = data.check ? data.check.id : null;
+    shownCheck = data.check;
     renderSummary(data.check);
     renderLeaf(data.check);
     renderChains(data.check);
@@ -191,4 +311,11 @@ async function loadHistory(more) {
 }
 
 $("moreBtn").addEventListener("click", () => loadHistory(true));
+$("caUploadBtn").addEventListener("click", () => $("caFile").click());
+$("caFile").addEventListener("change", (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (file) uploadCa(file);
+});
+$("caRemoveBtn").addEventListener("click", removeCa);
 loadCheck(null).then(() => loadHistory(false));

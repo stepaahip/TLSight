@@ -56,6 +56,8 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D44 (2026-12-11) | Compose networks on fixed subnets `192.168.250.0/24` (app), `192.168.251.0/24` (frontend), `192.168.252.0/24` (egress), outside the D23 ranges; changeable in `.env` (`APP_SUBNET`, `FRONTEND_SUBNET`, `EGRESS_SUBNET`); the worker refuses to start when `ALLOWED_PRIVATE_NETWORKS` overlaps them | D23: allowing internal networks must never reach the project's own containers |
 | D45 (2026-12-11) | Email only for certificate expiry (thresholds, expired, and recovery after them). Check errors (D36's error email), trust status and everything else are shown in the UI only | Owner decision: mail is for expiry, the rest is in the frontend |
 | D46 (2026-12-11) | Phase 5 schema changes go into migration `002` (the D35 in-place edit of `001` is no longer used: the real host has data, incl. alert state). Trust status: system CA store only, no extra CA option; a mark next to days left (✓ / ✗ with the reason on hover), details on the endpoint page. Check history kept `CHECK_RETENTION_DAYS` (365) days, older checks deleted daily; the endpoint page shows the last 50 with "more". Single-label hosts are refused | Owner answers for batch 2 |
+| D47 (2026-12-11) | Custom CA per endpoint (replaces "no extra CA option" of D46): uploaded on the endpoint page (PEM with up to 5 certificates or one DER; each a CA or self-signed), parsed and stored by the worker (migration `003`, `endpoint_cas`); an endpoint with a custom CA is verified against it **only**, not the system store. The table shows a green ⚙ instead of ✓ for such endpoints. Not part of CSV import/export. PKCS#7 (`.p7b`) is the DER form of a whole chain; there is no other DER chain format | Owner request: internal hosts signed by a private CA |
+| D48 (2026-12-11) | Follow-ups before `v0.3.0`: a custom CA can be chosen in the Add form and is stored with the new endpoint before its first check (a duplicate keeps its own CA; a bad file adds nothing); an endpoint added with a connect IP gets "Edit Connect IP" on its page (change or remove; same id, history and alert state); "SSL Expiry Monitor" links to the main page on every page; "Top" button on the endpoint page. Endpoint groups go to Phase 9 | Owner feedback on the custom CA build |
 | D29 (2026-12-08) | Basic target policy moves from Phase 4 into Phase 2 step 2c: ports `ALLOWED_PORTS` (443, 8443), loopback/link-local/multicast/reserved always denied, private ranges denied except `ALLOWED_PRIVATE_NETWORKS` (D23). DNS is resolved fresh on **every** check; the worker connects to the address it has just validated (no second lookup), so DNS changes are followed | Without it the worker would be an open SSRF proxy once it is the only component with network |
 | D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
@@ -377,6 +379,44 @@ Branch `feature/phase5-details` (batch 2, owner answers D45, D46).
 - [x] Manual check against real hosts on the owner's host (migration `002` with a backup,
       trust of the 11 public hosts, page, downloads). Verified by the owner 2026-12-11.
 
+Custom CA (D47), branch `feature/custom-ca`, then tag `v0.3.0`.
+
+- [x] Worker: actions `set_endpoint_ca` (`data_b64`, the only request file allowed up to
+      32 KiB) and `clear_endpoint_ca`; parsing (`parse_ca_upload`), migration `003`
+      `endpoint_cas`, a manual check after each change; the verifying handshake uses only the
+      custom CA when one is set; `trust.custom_ca` in `details_json`. Verified:
+      `test_requests.py` (set, replace, clear, bad file, unknown endpoint, size limits),
+      `test_trust.py` (private CA trusted only via the custom CA, self-signed server cert as
+      its own CA, upload parsing), `test_migrate.py`.
+- [x] Web: `POST`/`DELETE /api/endpoints/<id>/ca`, `GET /endpoints/<id>/ca/<SHA-256>.pem`
+      (scoped to the endpoint); body limit 32 KiB on the upload route only (web and edge),
+      4 KiB elsewhere. Verified: `test_web_details.py`; HAProxy with this config: 5000 bytes
+      to `/api/endpoints` and 33000 to `/api/endpoints/3/ca` → `413`, 20000 to the CA route
+      passes, 20000 to `/api/endpoints/3/cax` → `413`.
+- [x] UI: "Custom CA" card on the endpoint page (upload / replace / remove, certificate list
+      with PEM download); ⚙ in the table and "Trusted by the custom CA" on the page.
+      Verified: headless Chrome against web + worker in a throwaway container: ⚙ / ✗ (custom
+      CA) / ✓ marks, a leaf certificate refused with the reason, a root accepted and listed,
+      PEM download `200`, remove restores the public-CA state; no console errors.
+- [x] Add form: optional custom CA file sent with `add_endpoint` (`ca_b64`), stored in the
+      same transaction as the endpoint, so the first check already uses it (D48).
+      Verified: `test_add_with_custom_ca_checks_with_it_at_once`,
+      `test_add_with_custom_ca_and_connect_ip_requests`; headless Chrome: a leaf file refused
+      and nothing added, a root added and listed on the endpoint page, a duplicate keeps its
+      CA; HAProxy: 20000 bytes to `POST /api/endpoints` pass, 33000 → `413`.
+- [x] Endpoint page: "Edit Connect IP" for endpoints with a connect IP; worker action
+      `set_connect_ip` (target policy, duplicate → `exists`, a check at once), API
+      `PATCH /api/endpoints/<id>` `{connect_ip}` (empty or `null` removes it). Verified:
+      `test_set_connect_ip`; headless Chrome: change (checked at once with the new address),
+      loopback denied, duplicate reported, remove.
+- [x] "SSL Expiry Monitor" header links to `/` on every page; "Top" button on the endpoint page.
+      Verified: headless Chrome (link on both pages; Top shown after scrolling, returns to 0).
+      Also fixed: `.btn` overrode the `hidden` attribute ("Show more" and "Remove CA" were
+      visible when they should not be); now `[hidden]` always wins.
+- [x] Check on the owner's host (migration `003` with a backup, upload through edge, an
+      internal host signed by a private CA, add with a CA, edit connect IP). Verified by the
+      owner 2026-12-11; released as `v0.3.0`.
+
 ## Phase 6 — Alerts and reliability
 
 - [ ] State machine per architecture §9 with unit tests for every transition (incl. renewal
@@ -415,6 +455,10 @@ Branch `feature/phase5-details` (batch 2, owner answers D45, D46).
       or oauth2-proxy / SSO), `TRUSTED_HOSTS` for the real name; update SECURITY.md.
 - [ ] Automated SQLite backup (backup API) with retention, documented restore.
 - [ ] Optional: per-endpoint thresholds, STARTTLS, Slack/webhook notifications.
+- [ ] Endpoint groups (owner request 2026-12-11, D48): endpoints split into groups instead of
+      one long list. To decide before the work starts: one group per endpoint or tags, a group
+      column in CSV import/export, per-group alert recipients, a group page vs a filter on
+      the main page, group in metrics labels.
 
 ## MVP criteria
 

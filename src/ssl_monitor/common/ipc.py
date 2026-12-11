@@ -24,6 +24,11 @@ from ssl_monitor.common.clock import from_iso, to_iso
 
 PROTOCOL_VERSION = 1
 MAX_FILE_BYTES = 4096
+# Only the actions that may carry a custom CA file (D47) may be up to 32 KiB.
+MAX_LARGE_FILE_BYTES = 32 * 1024
+LARGE_ACTIONS = frozenset({"add_endpoint", "set_endpoint_ca"})
+MAX_CA_B64_CHARS = 30000  # base64 of at most ~22 KiB of PEM or DER
+_B64_RE = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
 FUTURE_SKEW_SECONDS = 5  # web and worker share the host clock; allow rounding only
 UUID4_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 FILE_MODE = 0o640
@@ -44,20 +49,26 @@ MAX_IMPORT_ROWS = 20  # per import_endpoints request; the 4 KiB file cap still a
 
 @dataclass(frozen=True, slots=True)
 class _Param:
-    kind: str  # "endpoint_id" | "port" | "bool" | "host" | "ip" | "targets"
+    kind: str  # "endpoint_id" | "port" | "bool" | "host" | "ip" | "targets" | "b64"
     required: bool = True
 
 
 _TARGET = {"host": _Param("host"), "port": _Param("port"), "connect_ip": _Param("ip", False)}
 ACTIONS: dict[str, dict[str, _Param]] = {
-    "add_endpoint": _TARGET,
+    # ca_b64: optional custom CA set together with the new endpoint, before its first check.
+    "add_endpoint": {**_TARGET, "ca_b64": _Param("b64", False)},
     "update_endpoint": {"endpoint_id": _Param("endpoint_id"), "enabled": _Param("bool")},
+    # Change or remove (null) the connect IP; the endpoint keeps its id and history.
+    "set_connect_ip": {"endpoint_id": _Param("endpoint_id"), "connect_ip": _Param("ip", False)},
     "delete_endpoint": {"endpoint_id": _Param("endpoint_id")},
     "check_endpoint": {"endpoint_id": _Param("endpoint_id")},
     "adhoc_check": _TARGET,
     # CSV import: rows are added without an immediate check; the worker checks new endpoints
     # in the background (roadmap D43). The UI sends a file in chunks that fit in 4 KiB.
     "import_endpoints": {"rows": _Param("targets")},
+    # Custom CA per endpoint (D47): PEM or DER file as base64; the worker parses it.
+    "set_endpoint_ca": {"endpoint_id": _Param("endpoint_id"), "data_b64": _Param("b64")},
+    "clear_endpoint_ca": {"endpoint_id": _Param("endpoint_id")},
     "send_test_email": {},
 }
 
@@ -98,13 +109,15 @@ def is_request_id(value: object) -> bool:
 # -- files ---------------------------------------------------------------------------------
 
 
-def write_json_atomic(directory: Path, file_id: str, obj: dict[str, Any]) -> Path:
+def write_json_atomic(
+    directory: Path, file_id: str, obj: dict[str, Any], *, max_bytes: int = MAX_FILE_BYTES
+) -> Path:
     """Write `<directory>/<file_id>.json` atomically. `file_id` must be a UUID4."""
     if not is_request_id(file_id):
         raise ValueError("file id is not a UUID4")
     data = json.dumps(obj, ensure_ascii=True, separators=(",", ":")).encode("ascii")
-    if len(data) > MAX_FILE_BYTES:
-        raise ValueError(f"message is larger than {MAX_FILE_BYTES} bytes")
+    if len(data) > max_bytes:
+        raise ValueError(f"message is larger than {max_bytes} bytes")
     final = directory / f"{file_id}.json"
     tmp = directory / f"{file_id}.json.tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, FILE_MODE)
@@ -117,8 +130,8 @@ def write_json_atomic(directory: Path, file_id: str, obj: dict[str, Any]) -> Pat
     return final
 
 
-def read_limited(path: Path) -> bytes:
-    """Read a regular file of at most MAX_FILE_BYTES without following links."""
+def read_limited(path: Path, max_bytes: int = MAX_FILE_BYTES) -> bytes:
+    """Read a regular file of at most `max_bytes` without following links."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError as exc:
@@ -127,13 +140,13 @@ def read_limited(path: Path) -> bytes:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
             raise RequestRejected("not a regular file")
-        if info.st_size > MAX_FILE_BYTES:
-            raise RequestRejected(f"file is larger than {MAX_FILE_BYTES} bytes")
-        data = os.read(fd, MAX_FILE_BYTES + 1)
+        if info.st_size > max_bytes:
+            raise RequestRejected(f"file is larger than {max_bytes} bytes")
+        data = os.read(fd, max_bytes + 1)
     finally:
         os.close(fd)
-    if len(data) > MAX_FILE_BYTES:
-        raise RequestRejected(f"file is larger than {MAX_FILE_BYTES} bytes")
+    if len(data) > max_bytes:
+        raise RequestRejected(f"file is larger than {max_bytes} bytes")
     return data
 
 
@@ -186,6 +199,13 @@ def _check_param(name: str, spec: _Param, value: Any) -> Any:
                 return None
             if type(value) is not str or not value or len(value) > MAX_IP_CHARS:
                 raise RequestRejected(f"{name} must be null or an IP address string")
+        case "b64":
+            if (
+                type(value) is not str
+                or not 4 <= len(value) <= MAX_CA_B64_CHARS
+                or not _B64_RE.fullmatch(value)
+            ):
+                raise RequestRejected(f"{name} must be base64 of at most {MAX_CA_B64_CHARS} chars")
         case "targets":
             if type(value) is not list or not 1 <= len(value) <= MAX_IMPORT_ROWS:
                 raise RequestRejected(f"{name} must be a list of 1-{MAX_IMPORT_ROWS} targets")
@@ -242,6 +262,8 @@ def validate_request(data: bytes, file_id: str, *, now: datetime, ttl_seconds: i
     action = obj["action"]
     if not isinstance(action, str) or action not in ACTIONS:
         raise RequestRejected("unknown action")
+    if len(data) > max_request_bytes(action):
+        raise RequestRejected(f"file is larger than {max_request_bytes(action)} bytes")
     try:
         created_at = from_iso(obj["created_at"]) if isinstance(obj["created_at"], str) else None
     except ValueError:
@@ -254,6 +276,10 @@ def validate_request(data: bytes, file_id: str, *, now: datetime, ttl_seconds: i
         raise RequestRejected("request expired")
     params = validate_params(action, obj["params"])
     return Request(obj["id"], action, created_at, params)
+
+
+def max_request_bytes(action: str) -> int:
+    return MAX_LARGE_FILE_BYTES if action in LARGE_ACTIONS else MAX_FILE_BYTES
 
 
 def pending_count(ipc_dir: str | Path) -> int:
@@ -276,9 +302,10 @@ def submit(
         "params": {k: v for k, v in checked.items() if v is not None},
     }
     data = json.dumps(payload, ensure_ascii=True, separators=(",", ":")).encode("ascii")
-    if len(data) > MAX_FILE_BYTES:
-        raise RequestRejected(f"request is larger than {MAX_FILE_BYTES} bytes")
-    write_json_atomic(requests_dir(ipc_dir), request_id, payload)
+    limit = max_request_bytes(action)
+    if len(data) > limit:
+        raise RequestRejected(f"request is larger than {limit} bytes")
+    write_json_atomic(requests_dir(ipc_dir), request_id, payload, max_bytes=limit)
     return request_id
 
 

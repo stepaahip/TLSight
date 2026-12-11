@@ -25,7 +25,8 @@ target design ([docs/architecture.md](docs/architecture.md)) separates privilege
 - **web** is read-only, has no internet access and holds no secrets.
 - **edge** is the only published port, bound to `127.0.0.1`.
 
-Input limits: request bodies and request/result files ≤ 4 KiB, strict per-field validation in
+Input limits: request bodies and request/result files ≤ 4 KiB (requests that may carry a custom
+CA file, add and CA upload, ≤ 32 KiB), strict per-field validation in
 the worker, `X-Requested-By` on state-changing requests, `TRUSTED_HOSTS` on every route, CSP
 without inline code. At most `MAX_ENDPOINTS` (default 1000) endpoints; a CSV import is at most
 500 rows / 64 KiB and every row passes the same checks as a manual add. The CSV export
@@ -33,14 +34,14 @@ neutralises cells that a spreadsheet would run as a formula. The Compose network
 subnets and the worker refuses to start when `ALLOWED_PRIVATE_NETWORKS` overlaps them, so the
 checker cannot be pointed at the project's own containers. Secret-looking values and URL
 credentials are masked in logs, worker results and API error texts (a safety net: code does
-not pass secrets there).
+not pass secrets there). Uploaded custom CA files are parsed only by the worker (`cryptography`)
+and must contain 1–5 CA or self-signed certificates; an endpoint with a custom CA is verified
+against it only, so a CA uploaded for one endpoint never affects another.
 
 ## Known limitations (current state, v0.3.x)
 
 - **No authentication.** The UI and API are published on `127.0.0.1` only. Do not expose them to
   a network until TLS and authentication on `edge` exist (roadmap Phase 9).
-- Trust status is not checked yet: certificates are read without verification and shown as
-  read (Phase 5). The SMTP connection itself is verified.
 - edge is attached to a non-internal network because Docker cannot publish a port otherwise;
   HAProxy makes no outbound connections.
 - Images are built locally; signed, published images come with Phase 8.

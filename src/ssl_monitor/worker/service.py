@@ -26,7 +26,8 @@ log = logging.getLogger("ssl_monitor.worker")
 
 MAX_SEND_ATTEMPTS = 5
 
-type Checker = Callable[[str, int, str | None, TargetPolicy, Timeouts], CheckResult]
+# (host, port, connect_ip, policy, timeouts, *, cadata) -> result; cadata: custom CA (D47).
+type Checker = Callable[..., CheckResult]
 type Sender = Callable[[SmtpConfig, str, str], None]
 
 
@@ -60,8 +61,15 @@ class Worker:
                 reason = "deleted" if fresh is None else "disabled"
                 log.info("event=check_skipped endpoint_id=%s reason=%s", endpoint.id, reason)
                 return None
+        with connect_rw(self.config.db_path) as conn:
+            cadata = store.endpoint_ca_der(conn, endpoint.id)
         result = self.check(
-            endpoint.host, endpoint.port, endpoint.connect_ip, self.policy, self.timeouts
+            endpoint.host,
+            endpoint.port,
+            endpoint.connect_ip,
+            self.policy,
+            self.timeouts,
+            cadata=cadata,
         )
         now = utc_now()
         checked_at = to_iso(now)

@@ -16,6 +16,7 @@ SELECT e.id, e.host, e.port, e.connect_ip, e.enabled, e.created_at,
        c.checked_at, c.ok, c.error, c.connected_ip, c.resolved_ips_json,
        c.not_after_utc, c.subject, c.issuer, c.trust_status,
        json_extract(c.details_json, '$.trust.reason') AS trust_reason,
+       json_extract(c.details_json, '$.trust.custom_ca') AS trust_custom_ca,
        a.state AS alert_state, a.consecutive_failures
 FROM endpoints e
 LEFT JOIN checks c ON c.id = (SELECT max(id) FROM checks WHERE endpoint_id = e.id)
@@ -63,6 +64,7 @@ def endpoints(conn: sqlite3.Connection, now: datetime) -> list[dict[str, Any]]:
                 "issuer": r["issuer"],
                 "trust_status": r["trust_status"],
                 "trust_reason": mask_secrets(r["trust_reason"]) if r["trust_reason"] else None,
+                "trust_custom_ca": bool(r["trust_custom_ca"]),
                 "alert_state": r["alert_state"],
                 "consecutive_failures": r["consecutive_failures"],
             }
@@ -131,6 +133,15 @@ WHERE cc.check_id = ? AND k.endpoint_id = ? AND cc.fingerprint_sha256 = ?
 LIMIT 1
 """
 
+_CUSTOM_CA_SQL = """
+SELECT position, fingerprint_sha256, subject, issuer, not_after_utc, added_at
+FROM endpoint_cas WHERE endpoint_id = ? ORDER BY position
+"""
+
+_CUSTOM_CA_DER_SQL = """
+SELECT position, der FROM endpoint_cas WHERE endpoint_id = ? AND fingerprint_sha256 = ?
+"""
+
 CHAIN_KINDS = ("presented", "verified")
 MAX_HISTORY_LIMIT = 200
 
@@ -142,7 +153,13 @@ def endpoint(conn: sqlite3.Connection, endpoint_id: int) -> dict[str, Any] | Non
     result = dict(row)
     result["enabled"] = bool(result["enabled"])
     result["latest_check_id"] = conn.execute(_LATEST_CHECK_SQL, (endpoint_id,)).fetchone()[0]
+    result["custom_ca"] = [dict(r) for r in conn.execute(_CUSTOM_CA_SQL, (endpoint_id,))]
     return result
+
+
+def custom_ca_der(conn: sqlite3.Connection, endpoint_id: int, fingerprint: str) -> bytes | None:
+    row = conn.execute(_CUSTOM_CA_DER_SQL, (endpoint_id, fingerprint)).fetchone()
+    return bytes(row["der"]) if row else None
 
 
 def checks(

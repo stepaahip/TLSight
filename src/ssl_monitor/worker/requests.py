@@ -9,6 +9,8 @@ file name is a valid id, a `rejected` result is written so the UI does not wait 
 
 from __future__ import annotations
 
+import base64
+import binascii
 import contextlib
 import logging
 import threading
@@ -25,6 +27,7 @@ from ssl_monitor.worker import mailer, store
 from ssl_monitor.worker.checker import CheckResult
 from ssl_monitor.worker.service import Worker
 from ssl_monitor.worker.targets import TargetDenied, validate_static
+from ssl_monitor.worker.x509 import CertificateParseError, ChainCert, parse_ca_upload
 
 log = logging.getLogger("ssl_monitor.worker.requests")
 
@@ -153,7 +156,9 @@ class RequestProcessor:
             self._drop(path, "file name is not a UUID4")
             return
         try:
-            data = ipc.read_limited(path)
+            # Up to 32 KiB here; validate_request then applies 4 KiB to every action but
+            # set_endpoint_ca (D47).
+            data = ipc.read_limited(path, ipc.MAX_LARGE_FILE_BYTES)
         except ipc.RequestRejected as exc:
             self._drop(path, str(exc))
             return
@@ -205,9 +210,11 @@ class RequestProcessor:
         p = request.params
         match request.action:
             case "add_endpoint":
-                return self._add(p["host"], p["port"], p["connect_ip"])
+                return self._add(p["host"], p["port"], p["connect_ip"], p["ca_b64"])
             case "update_endpoint":
                 return self._update(p["endpoint_id"], p["enabled"])
+            case "set_connect_ip":
+                return self._set_connect_ip(p["endpoint_id"], p["connect_ip"])
             case "delete_endpoint":
                 return self._delete(p["endpoint_id"])
             case "check_endpoint":
@@ -216,12 +223,19 @@ class RequestProcessor:
                 return self._adhoc(p["host"], p["port"], p["connect_ip"])
             case "import_endpoints":
                 return self._import(p["rows"])
+            case "set_endpoint_ca":
+                return self._set_ca(p["endpoint_id"], p["data_b64"])
+            case "clear_endpoint_ca":
+                return self._clear_ca(p["endpoint_id"])
             case "send_test_email":
                 return self._test_email()
         raise AssertionError(f"unhandled action {request.action}")  # validated before
 
-    def _insert(self, host: str, port: int, connect_ip: str | None) -> Outcome:
-        """Policy, endpoint limit and insert; shared by add and import. No check here."""
+    def _insert(
+        self, host: str, port: int, connect_ip: str | None, cas: tuple[ChainCert, ...] = ()
+    ) -> Outcome:
+        """Policy, endpoint limit and insert (with its custom CA, if any, in the same
+        transaction); shared by add and import. No check here."""
         try:
             target = validate_static(host, port, connect_ip, self.worker.policy)
         except TargetDenied as exc:
@@ -233,23 +247,36 @@ class RequestProcessor:
             if store.count_endpoints(conn) >= self.config.max_endpoints:
                 limit = self.config.max_endpoints
                 return Outcome("denied", error=f"endpoint limit reached ({limit}, MAX_ENDPOINTS)")
+            now = to_iso(utc_now())
             endpoint_id, created = store.insert_endpoint(
-                conn, target.host, target.port, target.connect_ip, to_iso(utc_now())
+                conn, target.host, target.port, target.connect_ip, now
             )
+            if created and cas:
+                store.set_endpoint_cas(conn, endpoint_id, cas, now)
         if not created:
             return Outcome("exists", {"endpoint_id": endpoint_id})
         log.info(
-            "event=endpoint_added endpoint_id=%s host=%s port=%s connect_ip=%s",
+            "event=endpoint_added endpoint_id=%s host=%s port=%s connect_ip=%s custom_ca=%s",
             endpoint_id,
             target.host,
             target.port,
             target.connect_ip,
+            len(cas),
         )
         return Outcome("ok", {"endpoint_id": endpoint_id, "target": target})
 
-    def _add(self, host: str, port: int, connect_ip: str | None) -> Outcome:
-        outcome = self._insert(host, port, connect_ip)
+    def _add(
+        self, host: str, port: int, connect_ip: str | None, ca_b64: str | None = None
+    ) -> Outcome:
+        cas: tuple[ChainCert, ...] = ()
+        if ca_b64 is not None:
+            parsed = _parse_ca(ca_b64)
+            if isinstance(parsed, Outcome):
+                return parsed
+            cas = parsed
+        outcome = self._insert(host, port, connect_ip, cas)
         if outcome.status != "ok":
+            # A duplicate keeps its own CA: the UI points to the endpoint page.
             return outcome
         endpoint_id, target = outcome.data["endpoint_id"], outcome.data["target"]
         # Checked right away so the table has data at once (owner decision, step 2e).
@@ -289,6 +316,37 @@ class RequestProcessor:
         log.info("event=endpoint_updated endpoint_id=%s enabled=%s", endpoint_id, enabled)
         return Outcome("ok", {"endpoint_id": endpoint_id, "enabled": enabled})
 
+    def _set_connect_ip(self, endpoint_id: int, connect_ip: str | None) -> Outcome:
+        """Change or remove the connect IP; same id, history and alert state."""
+        with connect_rw(self.config.db_path) as conn:
+            endpoint = store.get_endpoint(conn, endpoint_id)
+            if endpoint is None:
+                return Outcome("not_found", error=f"endpoint {endpoint_id} not found")
+            try:
+                target = validate_static(
+                    endpoint.host, endpoint.port, connect_ip, self.worker.policy
+                )
+            except TargetDenied as exc:
+                return Outcome("denied", error=exc.reason)
+            other = store.find_endpoint(conn, target.host, target.port, target.connect_ip)
+            if other is not None and other != endpoint_id:
+                return Outcome("exists", {"endpoint_id": other})
+            store.set_endpoint_connect_ip(conn, endpoint_id, target.connect_ip, to_iso(utc_now()))
+        log.info(
+            "event=endpoint_connect_ip_set endpoint_id=%s old=%s new=%s",
+            endpoint_id,
+            endpoint.connect_ip,
+            target.connect_ip,
+        )
+        updated = store.Endpoint(
+            endpoint_id, target.host, target.port, target.connect_ip, endpoint.enabled
+        )
+        check_id = self.worker.check_endpoint(updated, "manual")
+        return Outcome(
+            "ok",
+            {"endpoint_id": endpoint_id, "connect_ip": target.connect_ip, "check_id": check_id},
+        )
+
     def _delete(self, endpoint_id: int) -> Outcome:
         with connect_rw(self.config.db_path) as conn:
             found = store.delete_endpoint(conn, endpoint_id)
@@ -319,6 +377,37 @@ class RequestProcessor:
         summary.update(host=target.host, port=target.port, connect_ip=target.connect_ip)
         return Outcome("ok", summary)
 
+    def _set_ca(self, endpoint_id: int, data_b64: str) -> Outcome:
+        """Custom CA for one endpoint (D47): parsed and checked here, then a check runs."""
+        certs = _parse_ca(data_b64)
+        if isinstance(certs, Outcome):
+            return certs
+        with connect_rw(self.config.db_path) as conn:
+            endpoint = store.get_endpoint(conn, endpoint_id)
+            if endpoint is None:
+                return Outcome("not_found", error=f"endpoint {endpoint_id} not found")
+            store.set_endpoint_cas(conn, endpoint_id, certs, to_iso(utc_now()))
+        log.info(
+            "event=endpoint_ca_set endpoint_id=%s certificates=%s fingerprints=%s",
+            endpoint_id,
+            len(certs),
+            ",".join(c.fingerprint_sha256[:16] for c in certs),
+        )
+        check_id = self.worker.check_endpoint(endpoint, "manual")
+        return Outcome(
+            "ok", {"endpoint_id": endpoint_id, "certificates": len(certs), "check_id": check_id}
+        )
+
+    def _clear_ca(self, endpoint_id: int) -> Outcome:
+        with connect_rw(self.config.db_path) as conn:
+            endpoint = store.get_endpoint(conn, endpoint_id)
+            if endpoint is None:
+                return Outcome("not_found", error=f"endpoint {endpoint_id} not found")
+            removed = store.clear_endpoint_cas(conn, endpoint_id)
+        log.info("event=endpoint_ca_cleared endpoint_id=%s certificates=%s", endpoint_id, removed)
+        check_id = self.worker.check_endpoint(endpoint, "manual")
+        return Outcome("ok", {"endpoint_id": endpoint_id, "check_id": check_id})
+
     def _test_email(self) -> Outcome:
         smtp = self.config.smtp
         try:
@@ -328,6 +417,18 @@ class RequestProcessor:
             return Outcome("error", error=str(exc))
         log.info("event=test_email_sent recipients=%s", len(smtp.alert_to))
         return Outcome("ok", {"recipients": list(smtp.alert_to)})
+
+
+def _parse_ca(data_b64: str) -> tuple[ChainCert, ...] | Outcome:
+    """Decode and parse an uploaded custom CA file (D47); an Outcome when it is unusable."""
+    try:
+        data = base64.b64decode(data_b64, validate=True)
+    except binascii.Error:
+        return Outcome("rejected", error="the file is not valid base64")
+    try:
+        return parse_ca_upload(data)
+    except CertificateParseError as exc:
+        return Outcome("rejected", error=f"not a usable CA certificate: {exc}")
 
 
 def _remove(path: Path) -> None:

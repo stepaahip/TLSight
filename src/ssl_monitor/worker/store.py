@@ -48,7 +48,11 @@ def insert_check(
     info = None
     if r.leaf_der is not None:
         info = details(r.leaf_der, r.presented_chain, verified)
-        info["trust"] = {"status": r.trust.status, "reason": r.trust.reason} if r.trust else None
+        info["trust"] = (
+            {"status": r.trust.status, "reason": r.trust.reason, "custom_ca": r.trust.custom_ca}
+            if r.trust
+            else None
+        )
     cur = conn.execute(
         "INSERT INTO checks (endpoint_id, checked_at, trigger, ok, error, connected_ip,"
         " resolved_ips_json, duration_ms, not_before_utc, not_after_utc, subject, issuer,"
@@ -302,6 +306,16 @@ def set_endpoint_enabled(
     return cur.rowcount == 1
 
 
+def set_endpoint_connect_ip(
+    conn: sqlite3.Connection, endpoint_id: int, connect_ip: str | None, now: str
+) -> bool:
+    cur = conn.execute(
+        "UPDATE endpoints SET connect_ip = ?, updated_at = ? WHERE id = ?",
+        (connect_ip, now, endpoint_id),
+    )
+    return cur.rowcount == 1
+
+
 def delete_endpoint(conn: sqlite3.Connection, endpoint_id: int) -> bool:
     """Hard delete; checks, alert state and sent alerts go with it (ON DELETE CASCADE)."""
     cur = conn.execute("DELETE FROM endpoints WHERE id = ?", (endpoint_id,))
@@ -320,3 +334,40 @@ def next_unchecked_endpoint(conn: sqlite3.Connection) -> Endpoint | None:
         " ORDER BY id LIMIT 1"
     ).fetchone()
     return _endpoint(row) if row else None
+
+
+# -- custom CA per endpoint (D47) -----------------------------------------------------------
+
+
+def set_endpoint_cas(
+    conn: sqlite3.Connection, endpoint_id: int, certs: tuple[ChainCert, ...], now: str
+) -> None:
+    """Replace the endpoint's custom CA certificates."""
+    conn.execute("DELETE FROM endpoint_cas WHERE endpoint_id = ?", (endpoint_id,))
+    for position, cert in enumerate(certs):
+        conn.execute(
+            "INSERT INTO endpoint_cas (endpoint_id, position, fingerprint_sha256, der, subject,"
+            " issuer, not_after_utc, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                endpoint_id,
+                position,
+                cert.fingerprint_sha256,
+                cert.der,
+                cert.subject,
+                cert.issuer,
+                to_iso(cert.not_after_utc),
+                now,
+            ),
+        )
+
+
+def clear_endpoint_cas(conn: sqlite3.Connection, endpoint_id: int) -> int:
+    return conn.execute("DELETE FROM endpoint_cas WHERE endpoint_id = ?", (endpoint_id,)).rowcount
+
+
+def endpoint_ca_der(conn: sqlite3.Connection, endpoint_id: int) -> bytes | None:
+    """Concatenated DER of the custom CAs (ssl `cadata`), or None to use the system store."""
+    rows = conn.execute(
+        "SELECT der FROM endpoint_cas WHERE endpoint_id = ? ORDER BY position", (endpoint_id,)
+    ).fetchall()
+    return b"".join(bytes(r["der"]) for r in rows) if rows else None

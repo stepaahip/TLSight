@@ -29,6 +29,8 @@ PKCS#7, ZIP) and the check history.
   key type and size, signature algorithm, presented chain, trust and hostname status.
 - A page per endpoint with certificate details, issuing CA, presented and verified chain and
   history; download each certificate or the whole chain (PEM, DER, PEM bundle, PKCS#7, ZIP).
+- Custom CA per endpoint for hosts signed by a private CA: such an endpoint is verified
+  against its own CA only and shows ⚙ instead of ✓.
 - Search and sorting in the endpoint list; duplicates are refused.
 - CSV import (checked in the background) and export of the endpoint list.
 - Email alerts on thresholds (default 30/14/7/1 days), on expiry and on recovery, without
