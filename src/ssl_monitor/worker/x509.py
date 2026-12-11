@@ -232,3 +232,43 @@ def pkcs7(chain: tuple[ChainCert, ...]) -> bytes:
     """Certificates-only PKCS#7 (DER, `.p7b`) for downloads; web has no `cryptography`."""
     certs = [x509.load_der_x509_certificate(c.der) for c in chain]
     return serialize_certificates(certs, serialization.Encoding.DER)
+
+
+# -- custom CA upload (D47) -----------------------------------------------------------------
+
+MAX_CUSTOM_CAS = 5
+_PEM_MARKER = b"-----BEGIN CERTIFICATE-----"
+
+
+def parse_ca_upload(data: bytes) -> tuple[ChainCert, ...]:
+    """PEM (one or more certificates) or DER (one certificate) uploaded as a custom CA.
+
+    Each certificate must be able to act as a trust anchor: a CA certificate
+    (basicConstraints CA:TRUE) or a self-signed certificate (a server that uses one).
+    Raises CertificateParseError with a user-facing reason.
+    """
+    data = data.strip()
+    if not data:
+        raise CertificateParseError("the file is empty")
+    if _PEM_MARKER in data:
+        try:
+            certs = x509.load_pem_x509_certificates(data)
+        except ValueError as exc:
+            raise CertificateParseError("the PEM file has no valid certificate") from exc
+        ders = [c.public_bytes(serialization.Encoding.DER) for c in certs]
+    else:
+        ders = [data]
+    if len(ders) > MAX_CUSTOM_CAS:
+        raise CertificateParseError(f"at most {MAX_CUSTOM_CAS} certificates per endpoint")
+    chain = chain_certs(ders)
+    for item in chain:
+        cert = load(item.der)
+        try:
+            is_ca = cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
+        except x509.ExtensionNotFound:
+            is_ca = False
+        if not is_ca and cert.subject != cert.issuer:
+            raise CertificateParseError(
+                f"{item.subject} is neither a CA certificate nor self-signed"
+            )
+    return chain

@@ -20,9 +20,15 @@ from ssl_monitor.worker.checker import Timeouts, run_check
 from ssl_monitor.worker.migrate import migrate
 from ssl_monitor.worker.service import Worker
 from ssl_monitor.worker.targets import TargetPolicy
-from ssl_monitor.worker.x509 import chain_certs, details, pkcs7
+from ssl_monitor.worker.x509 import (
+    CertificateParseError,
+    chain_certs,
+    details,
+    parse_ca_upload,
+    pkcs7,
+)
 from tests.conftest import make_cert
-from tests.tls_server import LocalServer
+from tests.tls_server import LocalServer, write_cert_and_key
 from tests.unit.test_checker import PUBLIC, public_resolver, redirect
 from tests.unit.test_service import SMTP, FakeSender
 
@@ -231,7 +237,7 @@ def test_checks_store_trust_details_and_deduplicated_chains(monkeypatch, pki, db
         ).fetchone()
         assert row["trust_status"] == "trusted"
         info = json.loads(row["details_json"])
-        assert info["trust"] == {"status": "trusted", "reason": None}
+        assert info["trust"] == {"status": "trusted", "reason": None, "custom_ca": False}
         assert len(info["verified_chain"]) == 3
         assert count(conn, "certificates") == 3  # leaf, intermediate, root: stored once
         assert count(conn, "chain_bundles") == 2  # presented and verified chain
@@ -288,3 +294,80 @@ def test_retention_keeps_latest_and_removes_unused_certificates(monkeypatch, pki
         store.delete_checks_before(conn, to_iso(datetime.now(UTC)))
         assert count(conn, "certificates") == 0
         assert count(conn, "chain_bundles") == 0
+
+
+# -- custom CA per endpoint (D47) -----------------------------------------------------------
+
+
+def test_custom_ca_only(monkeypatch, pki):
+    leaf = pki["leaf"]()
+    with serve(pki, (leaf, pki["inter"])) as server:
+        redirect(monkeypatch, server.port)
+        trusted = run_check(
+            "example.test",
+            443,
+            None,
+            TargetPolicy(),
+            FAST,
+            resolver=public_resolver,
+            cadata=pki["root"],
+        )
+        other_root = make_cert(
+            cn="Other Root", key=ec.generate_private_key(ec.SECP256R1()), ca=True, san_dns=()
+        )
+        untrusted = run_check(
+            "example.test",
+            443,
+            None,
+            TargetPolicy(),
+            FAST,
+            resolver=public_resolver,
+            cadata=other_root,
+        )
+
+    assert (trusted.trust.status, trusted.trust.custom_ca) == ("trusted", True)
+    assert trusted.trust.verified_chain[-1].subject == "O=Test Org,CN=Test Root"
+    assert (untrusted.trust.status, untrusted.trust.custom_ca) == ("untrusted", True)
+
+
+def test_self_signed_server_certificate_as_custom_ca(monkeypatch, tmp_path):
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    der = make_cert(cn="example.test", key=key, not_before=NOW - timedelta(days=1))
+    cert_file, key_file = write_cert_and_key(tmp_path, der, key)
+    with LocalServer("tls", cert_file, key_file) as server:
+        redirect(monkeypatch, server.port)
+        result = run_check(
+            "example.test", 443, None, TargetPolicy(), FAST, resolver=public_resolver, cadata=der
+        )
+
+    assert (result.trust.status, result.trust.custom_ca) == ("trusted", True)
+
+
+def test_parse_ca_upload(pki):
+    bundle = pem(pki["root"]) + b"\n" + pem(pki["inter"])
+
+    assert [c.subject for c in parse_ca_upload(bundle)] == [
+        "O=Test Org,CN=Test Root",
+        "O=Test Org,CN=Test Intermediate",
+    ]
+    assert len(parse_ca_upload(pki["root"])) == 1  # DER
+
+
+@pytest.mark.parametrize(
+    ("data", "reason"),
+    [
+        (b"", "empty"),
+        (b"garbage", "not a DER X.509 certificate"),
+        (b"-----BEGIN CERTIFICATE-----\nnope\n-----END CERTIFICATE-----\n", "no valid certificate"),
+    ],
+)
+def test_parse_ca_upload_rejects(data, reason):
+    with pytest.raises(CertificateParseError, match=reason):
+        parse_ca_upload(data)
+
+
+def test_parse_ca_upload_rejects_leaf_and_too_many(pki):
+    with pytest.raises(CertificateParseError, match="neither a CA certificate nor self-signed"):
+        parse_ca_upload(pki["leaf"]())
+    with pytest.raises(CertificateParseError, match="at most 5"):
+        parse_ca_upload(pem(pki["root"]) * 6)

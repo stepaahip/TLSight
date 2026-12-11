@@ -31,6 +31,20 @@
     <dl class="facts" id="summary"></dl>
   </section>
 
+  <section class="card">
+    <h2>Custom CA</h2>
+    <p class="muted small" id="caHelp">Not set: the certificate is verified against the public CAs
+      of the worker image. Upload your own CA (PEM with one or more certificates, or DER; at most
+      5; a CA certificate or the server's self-signed certificate) to verify this endpoint against
+      it <strong>only</strong>.</p>
+    <div id="caList"></div>
+    <div class="file-actions">
+      <input type="file" id="caFile" accept=".pem,.crt,.cer,.der" hidden>
+      <button type="button" class="btn btn-outline btn-sm" id="caUploadBtn">Upload CA</button>
+      <button type="button" class="btn btn-danger btn-sm" id="caRemoveBtn" hidden>Remove CA</button>
+    </div>
+  </section>
+
   <section class="card" id="leafCard" hidden>
     <h2>Certificate</h2>
     <dl class="facts" id="leaf"></dl>

@@ -9,6 +9,8 @@ file name is a valid id, a `rejected` result is written so the UI does not wait 
 
 from __future__ import annotations
 
+import base64
+import binascii
 import contextlib
 import logging
 import threading
@@ -25,6 +27,7 @@ from ssl_monitor.worker import mailer, store
 from ssl_monitor.worker.checker import CheckResult
 from ssl_monitor.worker.service import Worker
 from ssl_monitor.worker.targets import TargetDenied, validate_static
+from ssl_monitor.worker.x509 import CertificateParseError, parse_ca_upload
 
 log = logging.getLogger("ssl_monitor.worker.requests")
 
@@ -153,7 +156,9 @@ class RequestProcessor:
             self._drop(path, "file name is not a UUID4")
             return
         try:
-            data = ipc.read_limited(path)
+            # Up to 32 KiB here; validate_request then applies 4 KiB to every action but
+            # set_endpoint_ca (D47).
+            data = ipc.read_limited(path, ipc.MAX_LARGE_FILE_BYTES)
         except ipc.RequestRejected as exc:
             self._drop(path, str(exc))
             return
@@ -216,6 +221,10 @@ class RequestProcessor:
                 return self._adhoc(p["host"], p["port"], p["connect_ip"])
             case "import_endpoints":
                 return self._import(p["rows"])
+            case "set_endpoint_ca":
+                return self._set_ca(p["endpoint_id"], p["data_b64"])
+            case "clear_endpoint_ca":
+                return self._clear_ca(p["endpoint_id"])
             case "send_test_email":
                 return self._test_email()
         raise AssertionError(f"unhandled action {request.action}")  # validated before
@@ -318,6 +327,42 @@ class RequestProcessor:
         summary = summarize(result)
         summary.update(host=target.host, port=target.port, connect_ip=target.connect_ip)
         return Outcome("ok", summary)
+
+    def _set_ca(self, endpoint_id: int, data_b64: str) -> Outcome:
+        """Custom CA for one endpoint (D47): parsed and checked here, then a check runs."""
+        try:
+            data = base64.b64decode(data_b64, validate=True)
+        except binascii.Error:
+            return Outcome("rejected", error="the file is not valid base64")
+        try:
+            certs = parse_ca_upload(data)
+        except CertificateParseError as exc:
+            return Outcome("rejected", error=f"not a usable CA certificate: {exc}")
+        with connect_rw(self.config.db_path) as conn:
+            endpoint = store.get_endpoint(conn, endpoint_id)
+            if endpoint is None:
+                return Outcome("not_found", error=f"endpoint {endpoint_id} not found")
+            store.set_endpoint_cas(conn, endpoint_id, certs, to_iso(utc_now()))
+        log.info(
+            "event=endpoint_ca_set endpoint_id=%s certificates=%s fingerprints=%s",
+            endpoint_id,
+            len(certs),
+            ",".join(c.fingerprint_sha256[:16] for c in certs),
+        )
+        check_id = self.worker.check_endpoint(endpoint, "manual")
+        return Outcome(
+            "ok", {"endpoint_id": endpoint_id, "certificates": len(certs), "check_id": check_id}
+        )
+
+    def _clear_ca(self, endpoint_id: int) -> Outcome:
+        with connect_rw(self.config.db_path) as conn:
+            endpoint = store.get_endpoint(conn, endpoint_id)
+            if endpoint is None:
+                return Outcome("not_found", error=f"endpoint {endpoint_id} not found")
+            removed = store.clear_endpoint_cas(conn, endpoint_id)
+        log.info("event=endpoint_ca_cleared endpoint_id=%s certificates=%s", endpoint_id, removed)
+        check_id = self.worker.check_endpoint(endpoint, "manual")
+        return Outcome("ok", {"endpoint_id": endpoint_id, "check_id": check_id})
 
     def _test_email(self) -> Outcome:
         smtp = self.config.smtp

@@ -21,15 +21,20 @@ function target(ep) {
   return `${ep.host}:${ep.port}${ep.connect_ip ? ` via ${ep.connect_ip}` : ""}`;
 }
 
+const HEADERS = { "X-Requested-By": "ssl-monitor", "Content-Type": "application/json" };
+const CA_MAX_BYTES = 22 * 1024;  // the request (base64) must stay under 32 KiB
+
 function fact(list, label, value) {
   if (value === null || value === undefined || value === "" || (Array.isArray(value) && !value.length)) return;
   list.append(el("dt", {}, label), el("dd", {}, value));
 }
 
-function trustNode(status, reason) {
+function trustNode(status, reason, custom) {
   if (!status) return null;
-  const text = TRUST_TEXT[status] + (reason ? `: ${reason}` : "");
-  return el("span", { class: TRUST_CLASS[status] }, `${TRUST_MARK[status]} ${text}`);
+  const mark = custom && status === "trusted" ? "⚙" : TRUST_MARK[status];
+  const text = (custom && status === "trusted" ? "Trusted by the custom CA, hostname matches"
+    : TRUST_TEXT[status] + (custom ? " (custom CA)" : "")) + (reason ? `: ${reason}` : "");
+  return el("span", { class: TRUST_CLASS[status] }, `${mark} ${text}`);
 }
 
 function lines(values) {
@@ -64,7 +69,8 @@ function renderSummary(check) {
     fact(dl, "Result", el("span", { class: "error-text" }, `⚠ ${check.error}`));
   } else {
     fact(dl, "Days left", String(check.days_left));
-    fact(dl, "Trust", trustNode(check.trust_status, check.details && check.details.trust && check.details.trust.reason));
+    const t = (check.details && check.details.trust) || {};
+    fact(dl, "Trust", trustNode(check.trust_status, t.reason, t.custom_ca));
   }
   fact(dl, "Connected to", check.connected_ip);
   fact(dl, "Resolved by DNS", check.resolved_ips ? lines(check.resolved_ips) : null);
@@ -150,6 +156,99 @@ function historyRow(c) {
     el("td", { class: "nowrap" }, c.connected_ip || ""));
 }
 
+function renderCustomCa() {
+  const cas = endpoint.custom_ca || [];
+  $("caHelp").hidden = cas.length > 0;
+  $("caRemoveBtn").hidden = !cas.length;
+  $("caUploadBtn").textContent = cas.length ? "Replace CA" : "Upload CA";
+  const box = $("caList");
+  box.replaceChildren();
+  if (!cas.length) return;
+  box.append(el("p", { class: "small" }, "This endpoint is verified against these certificates only:"));
+  box.append(el("div", { class: "table-wrap" }, el("table", { class: "table" },
+    el("thead", {}, el("tr", {}, ...["Subject", "Issuer", "Expires (UTC)", "SHA-256", ""].map((h) => el("th", {}, h)))),
+    el("tbody", {}, ...cas.map((c) => el("tr", {},
+      el("td", { class: "small" }, dnNode(c.subject)),
+      el("td", { class: "small" }, dnNode(c.issuer)),
+      el("td", { class: "nowrap" }, fmtTs(c.not_after_utc)),
+      el("td", {}, el("code", { class: "fp", title: c.fingerprint_sha256 }, c.fingerprint_sha256.slice(0, 16) + "…")),
+      el("td", {}, link(`/endpoints/${ENDPOINT_ID}/ca/${c.fingerprint_sha256}.pem`, "PEM"))))))));
+}
+
+// Sends a request to the worker and waits for its result (architecture §5).
+async function workerAction(method, url, body) {
+  let r;
+  try {
+    r = await fetch(url, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined });
+  } catch (e) {
+    return { status: "http", error: "cannot reach the server" };
+  }
+  const data = await r.json().catch(() => ({}));
+  if (r.status !== 202 || !data.request_id) return { status: "http", error: data.error || `HTTP ${r.status}` };
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const p = await fetch(`/api/requests/${data.request_id}`, { cache: "no-store" }).catch(() => null);
+    if (!p || p.status === 202) continue;
+    return p.json().catch(() => ({ status: "http", error: `HTTP ${p.status}` }));
+  }
+  return { status: "timeout", error: "worker did not answer" };
+}
+
+function toBase64(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+async function caBusy(label, fn) {
+  const buttons = [$("caUploadBtn"), $("caRemoveBtn")];
+  buttons.forEach((b) => { b.disabled = true; });
+  const old = $("caUploadBtn").textContent;
+  $("caUploadBtn").textContent = label;
+  try {
+    return await fn();
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+    $("caUploadBtn").textContent = old;
+  }
+}
+
+async function uploadCa(file) {
+  if (file.size > CA_MAX_BYTES) {
+    showMessage(`${file.name} is larger than ${CA_MAX_BYTES / 1024} KiB.`, true);
+    return;
+  }
+  const data = toBase64(new Uint8Array(await file.arrayBuffer()));
+  const result = await caBusy("Uploading…", () =>
+    workerAction("POST", `/api/endpoints/${ENDPOINT_ID}/ca`, { data_b64: data }));
+  if (result.status !== "ok") {
+    showMessage(`Cannot use ${file.name}: ${result.error || result.status}`, true);
+    return;
+  }
+  await refresh();
+  showMessage(`Custom CA set (${result.data.certificates} certificate(s)); the endpoint was checked again.`);
+}
+
+async function removeCa() {
+  if (!confirm("Remove the custom CA? The endpoint will be verified against the public CAs again.")) return;
+  const result = await caBusy("Removing…", () => workerAction("DELETE", `/api/endpoints/${ENDPOINT_ID}/ca`));
+  if (result.status !== "ok") {
+    showMessage(`Cannot remove the custom CA: ${result.error || result.status}`, true);
+    return;
+  }
+  await refresh();
+  showMessage("Custom CA removed; the endpoint was checked again.");
+}
+
+async function refresh() {
+  await loadCheck(null);
+  lastHistoryId = null;
+  await loadHistory(false);
+}
+
 // -- data ------------------------------------------------------------------------------
 
 async function getJson(url) {
@@ -166,6 +265,7 @@ async function loadCheck(checkId) {
     showWorkerHealth(data.worker);
     document.title = `SSL Monitor – ${endpoint.host}`;
     $("title").textContent = target(endpoint);
+    renderCustomCa();
     shownCheckId = data.check ? data.check.id : null;
     renderSummary(data.check);
     renderLeaf(data.check);
@@ -191,4 +291,11 @@ async function loadHistory(more) {
 }
 
 $("moreBtn").addEventListener("click", () => loadHistory(true));
+$("caUploadBtn").addEventListener("click", () => $("caFile").click());
+$("caFile").addEventListener("change", (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (file) uploadCa(file);
+});
+$("caRemoveBtn").addEventListener("click", removeCa);
 loadCheck(null).then(() => loadHistory(false));

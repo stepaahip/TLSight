@@ -25,6 +25,7 @@ TABLES = {
     "chain_bundles",
     "check_chains",
     "check_certificates",
+    "endpoint_cas",
 }
 LATEST = len(load_migrations())
 NEXT = LATEST + 1
@@ -54,12 +55,16 @@ def _add_endpoint(path, host="example.test", port=443, connect_ip=None):
 
 
 def test_empty_db_to_latest(db_path):
-    assert migrate(db_path) == LATEST == 2
+    assert migrate(db_path) == LATEST == 3
     assert _tables(db_path) == TABLES
     with connect_ro(db_path) as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
         rows = conn.execute("SELECT version, name FROM schema_migrations ORDER BY version")
-        assert [tuple(r) for r in rows] == [(1, "initial"), (2, "certificates")]
+        assert [tuple(r) for r in rows] == [
+            (1, "initial"),
+            (2, "certificates"),
+            (3, "endpoint_cas"),
+        ]
 
 
 def test_upgrade_from_001_keeps_data_and_backs_up(db_path, tmp_path):
@@ -67,7 +72,7 @@ def test_upgrade_from_001_keeps_data_and_backs_up(db_path, tmp_path):
     migrate(db_path, load_migrations()[:1])
     endpoint_id = _add_endpoint(db_path)
 
-    assert migrate(db_path) == 2
+    assert migrate(db_path) == LATEST
 
     with connect_ro(db_path) as conn:
         assert conn.execute("SELECT id FROM endpoints").fetchone()[0] == endpoint_id

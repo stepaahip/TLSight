@@ -50,6 +50,7 @@ class Trust:
     status: str
     reason: str | None = None
     verified_chain: tuple[ChainCert, ...] = ()
+    custom_ca: bool = False  # verified against the endpoint's own CA only (D47)
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,9 +133,10 @@ def _connect(address: str, port: int, timeout: float) -> socket.socket:
     return socket.create_connection((address, port), timeout=timeout)
 
 
-def _verifying_context(cafile: str | None) -> ssl.SSLContext:
-    """System CA store (or `cafile` in tests), CERT_REQUIRED and hostname check."""
-    context = ssl.create_default_context(cafile=cafile)
+def _verifying_context(cafile: str | None, cadata: bytes | None = None) -> ssl.SSLContext:
+    """System CA store, or only `cadata` (custom CA, DER) / `cafile` (tests) when given;
+    CERT_REQUIRED and hostname check."""
+    context = ssl.create_default_context(cafile=cafile, cadata=cadata)
     context.check_hostname = True
     context.verify_mode = ssl.CERT_REQUIRED
     return context
@@ -163,28 +165,34 @@ def _fetch_der(address: str, target: ValidatedTarget, timeouts: Timeouts) -> Fet
 
 
 def verify(
-    address: str, target: ValidatedTarget, timeouts: Timeouts, *, cafile: str | None = None
+    address: str,
+    target: ValidatedTarget,
+    timeouts: Timeouts,
+    *,
+    cafile: str | None = None,
+    cadata: bytes | None = None,
 ) -> Trust:
     """Second handshake to the same address with verification (architecture §7)."""
     # The name to verify: the hostname, or the IP literal itself (matched against IP SANs).
     name = target.sni or target.host
+    custom = cadata is not None
     try:
         with _connect(address, target.port, timeouts.connect) as sock:
             sock.settimeout(timeouts.handshake)
-            context = _verifying_context(cafile)
+            context = _verifying_context(cafile, cadata)
             with context.wrap_socket(sock, server_hostname=name) as tls:
                 verified = tuple(tls.get_verified_chain() or ())
     except ssl.SSLCertVerificationError as exc:
         reason = exc.verify_message or exc.reason or "certificate verify failed"
         if exc.verify_code in _HOSTNAME_MISMATCH_CODES:
-            return Trust("hostname_mismatch", reason)
-        return Trust("untrusted", reason)
+            return Trust("hostname_mismatch", reason, custom_ca=custom)
+        return Trust("untrusted", reason, custom_ca=custom)
     except OSError as exc:
-        return Trust("error", describe_error(exc))
+        return Trust("error", describe_error(exc), custom_ca=custom)
     try:
-        return Trust("trusted", None, chain_certs(verified))
+        return Trust("trusted", None, chain_certs(verified), custom_ca=custom)
     except CertificateParseError as exc:
-        return Trust("error", f"invalid certificate in the verified chain: {exc}")
+        return Trust("error", f"invalid certificate in the verified chain: {exc}", custom_ca=custom)
 
 
 def fetch(target: ValidatedTarget, timeouts: Timeouts) -> tuple[str, LeafInfo]:
@@ -222,6 +230,7 @@ def run_check(
     *,
     resolver: Resolver = socket.getaddrinfo,
     cafile: str | None = None,
+    cadata: bytes | None = None,
 ) -> CheckResult:
     """Policy + DNS + TLS + parsing. Never raises for endpoint problems: they are results."""
     started = time.monotonic()
@@ -247,7 +256,7 @@ def run_check(
         leaf = parse_leaf(fetched.leaf_der)
         trust = Trust("error", describe_error(exc))
     else:
-        trust = verify(fetched.address, target, timeouts, cafile=cafile)
+        trust = verify(fetched.address, target, timeouts, cafile=cafile, cadata=cadata)
     return CheckResult(
         True,
         None,

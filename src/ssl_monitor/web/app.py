@@ -113,6 +113,9 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
     @app.before_request
     def start_timer() -> None:
         g.started = time.monotonic()
+        # Bodies are ≤ 4 KiB, except the custom CA upload (D47), which carries a file.
+        if request.endpoint == "set_endpoint_ca":
+            request.max_content_length = ipc.MAX_LARGE_FILE_BYTES
 
     @app.before_request
     def require_header() -> tuple[Response, int] | None:
@@ -306,6 +309,30 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
             raise ipc.RequestRejected('body must be {"rows": [...]}')
         rows = [_target_params(r if isinstance(r, dict) else {}) for r in data["rows"]]
         return submit("import_endpoints", {"rows": rows})
+
+    @app.post("/api/endpoints/<int:endpoint_id>/ca")
+    def set_endpoint_ca(endpoint_id: int) -> tuple[Response, int]:
+        # The view name "set_endpoint_ca" raises the body limit to 32 KiB (start_timer).
+        data = body()
+        if set(data) != {"data_b64"}:
+            raise ipc.RequestRejected('body must be {"data_b64": "<base64 of a PEM or DER file>"}')
+        return submit("set_endpoint_ca", {"endpoint_id": endpoint_id, "data_b64": data["data_b64"]})
+
+    @app.delete("/api/endpoints/<int:endpoint_id>/ca")
+    def clear_endpoint_ca(endpoint_id: int) -> tuple[Response, int]:
+        return submit("clear_endpoint_ca", {"endpoint_id": endpoint_id})
+
+    @app.get("/endpoints/<int:endpoint_id>/ca/<fingerprint>.pem")
+    def download_custom_ca(endpoint_id: int, fingerprint: str) -> Response:
+        if not certfiles.FINGERPRINT_RE.fullmatch(fingerprint):
+            abort(404)
+        with connect_ro(config.db_path) as conn:
+            ep = queries.endpoint(conn, endpoint_id)
+            der = queries.custom_ca_der(conn, endpoint_id, fingerprint) if ep else None
+        if ep is None or der is None:
+            abort(404)
+        name = f"{certfiles.safe_name(ep['host'])}-custom-ca-{fingerprint[:8]}.pem"
+        return _attachment(certfiles.pem(der), name, "application/x-pem-file")
 
     @app.get("/api/endpoints/export.csv")
     def export_endpoints() -> Response:

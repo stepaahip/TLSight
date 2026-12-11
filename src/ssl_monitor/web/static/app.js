@@ -96,11 +96,15 @@ const TRUST = {
   error: { mark: "?", cls: "trust-unknown", label: "Trust not verified" },
 };
 
+// With a custom CA (D47) a trusted endpoint shows a green gear instead of ✓.
 function trustMark(ep) {
   const t = ep.last_ok ? TRUST[ep.trust_status] : null;
   if (!t) return null;
-  const title = ep.trust_reason ? `${t.label}: ${ep.trust_reason}` : t.label;
-  return el("span", { class: `trust ${t.cls}`, title, "aria-label": title }, t.mark);
+  const custom = ep.trust_custom_ca;
+  const mark = custom && ep.trust_status === "trusted" ? "⚙" : t.mark;
+  const label = custom ? `${t.label} (custom CA)` : t.label;
+  const title = ep.trust_reason ? `${label}: ${ep.trust_reason}` : label;
+  return el("span", { class: `trust ${t.cls}`, title, "aria-label": title }, mark);
 }
 
 function ipSortValue(ep) {

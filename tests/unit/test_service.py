@@ -26,8 +26,9 @@ class FakeChecker:
         self.calls = []
         self._leaves = {}
 
-    def __call__(self, host, port, connect_ip, policy, timeouts):
+    def __call__(self, host, port, connect_ip, policy, timeouts, *, cadata=None):
         self.calls.append(host)
+        self.cadata = cadata
         if self.fail:
             return CheckResult(False, "Connection timed out", "192.0.2.1", 5, None, ("192.0.2.1",))
         # Same certificate for the same (host, days): a real host serves a stable cert.

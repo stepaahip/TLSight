@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   backed up before it is applied.
 - `CHECK_RETENTION_DAYS` (365): older checks are deleted daily, the latest per endpoint is kept.
 - Warning banner when the worker heartbeat is older than 3 minutes.
+- Custom CA per endpoint (D47): upload a PEM (up to 5 certificates) or DER file on the
+  endpoint page; the endpoint is then verified against that CA only and the table shows a
+  green ⚙ instead of ✓. Migration `003` (`endpoint_cas`), worker actions `set_endpoint_ca` /
+  `clear_endpoint_ca`, API `POST`/`DELETE /api/endpoints/<id>/ca`, download of each CA
+  certificate. The upload route alone accepts bodies up to 32 KiB (web and edge).
 
 ### Changed
 

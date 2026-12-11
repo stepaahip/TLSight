@@ -195,6 +195,64 @@ def test_endpoint_limit(setup):
     assert rows(db, "SELECT count(*) FROM endpoints") == [(2,)]
 
 
+def test_custom_ca_set_and_clear(setup):
+    import base64
+
+    from ssl_monitor.common.db import connect_rw as rw
+    from tests.conftest import make_cert
+
+    processor, db, _ = setup
+    endpoint_id = call(processor, "add_endpoint", {"host": "a.test", "port": 443})["data"][
+        "endpoint_id"
+    ]
+    ca = make_cert(cn="Internal CA", ca=True, san_dns=())
+    data_b64 = base64.b64encode(ca).decode()
+
+    result = call(processor, "set_endpoint_ca", {"endpoint_id": endpoint_id, "data_b64": data_b64})
+
+    assert result["status"] == "ok"
+    assert result["data"]["certificates"] == 1
+    assert processor.worker.check.cadata == ca  # checked at once, with the custom CA only
+    assert rows(db, "SELECT subject FROM endpoint_cas") == [("O=Test Org,CN=Internal CA",)]
+
+    cleared = call(processor, "clear_endpoint_ca", {"endpoint_id": endpoint_id})
+    assert cleared["status"] == "ok"
+    assert processor.worker.check.cadata is None
+    assert rows(db, "SELECT count(*) FROM endpoint_cas") == [(0,)]
+
+    # Deleting the endpoint removes its CA too.
+    call(processor, "set_endpoint_ca", {"endpoint_id": endpoint_id, "data_b64": data_b64})
+    with rw(db) as conn:
+        conn.execute("DELETE FROM endpoints")
+    assert rows(db, "SELECT count(*) FROM endpoint_cas") == [(0,)]
+
+
+def test_custom_ca_rejected(setup):
+    processor, db, _ = setup
+    call(processor, "add_endpoint", {"host": "a.test", "port": 443})
+
+    result = call(processor, "set_endpoint_ca", {"endpoint_id": 1, "data_b64": "bm9wZQ=="})
+
+    assert result["status"] == "rejected"
+    assert "not a usable CA certificate" in result["error"]
+    assert rows(db, "SELECT count(*) FROM endpoint_cas") == [(0,)]
+    with pytest.raises(ipc.RequestRejected, match="must be base64"):
+        call(processor, "set_endpoint_ca", {"endpoint_id": 1, "data_b64": "!!!!"})
+
+
+def test_custom_ca_unknown_endpoint(setup):
+    import base64
+
+    from tests.conftest import make_cert
+
+    processor, _, _ = setup
+    data_b64 = base64.b64encode(make_cert(cn="CA", ca=True, san_dns=())).decode()
+
+    result = call(processor, "set_endpoint_ca", {"endpoint_id": 9, "data_b64": data_b64})
+
+    assert result["status"] == "not_found"
+
+
 def test_update_enabled(setup):
     processor, db, _ = setup
     endpoint_id = add(db, "a.test")
@@ -357,12 +415,17 @@ def test_expired_request_is_rejected(setup):
 
 def test_oversized_request_is_rejected(setup):
     processor, _, ipc_dir = setup
-    write_raw(ipc_dir, f"{RID}.json", b" " * 5000)
+    # Valid JSON padded over 4 KiB: refused for every action but set_endpoint_ca (D47).
+    write_raw(ipc_dir, f"{RID}.json", raw_request() + b" " * 5000)
 
     processor.process()
 
-    assert "larger than" in ipc.take_result(ipc_dir, RID)["error"]
+    assert ipc.take_result(ipc_dir, RID)["error"] == "file is larger than 4096 bytes"
     assert list(ipc.requests_dir(ipc_dir).iterdir()) == []
+
+    write_raw(ipc_dir, f"{RID}.json", b" " * 40000)
+    processor.process()
+    assert ipc.take_result(ipc_dir, RID)["error"] == "file is larger than 32768 bytes"
 
 
 def test_symlink_request_is_rejected_and_target_untouched(setup, tmp_path):
