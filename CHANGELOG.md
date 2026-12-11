@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GET /api/endpoints/export.csv`.
 - `MAX_ENDPOINTS` (default 1000): add and import beyond it are denied.
 
+### Changed
+
+- Hosts must be fully qualified names (at least one dot): a single label such as `sedcdsc` is
+  refused on add and import instead of being stored and failing DNS on every check.
+
 ### Security
 
 - Compose networks on fixed subnets (`APP_SUBNET`, `FRONTEND_SUBNET`, `EGRESS_SUBNET`); the

@@ -132,7 +132,7 @@ Worker validation (everything else is rejected and logged):
   deleted before the action runs (a request that crashes the worker is not retried);
 - `host`, `port`, `connect_ip` of `add_endpoint`/`adhoc_check`/`import_endpoints` pass the
   policy without DNS
-  (syntax, allowed port, IP literals); DNS is checked on every check (§6); a new endpoint
+  (syntax, at least two labels, allowed port, IP literals); DNS is checked on every check (§6); a new endpoint
   beyond `MAX_ENDPOINTS` (default 1000) is `denied`;
 - requests are taken oldest first, also between endpoints of a running cycle, so the UI does
   not wait for a long cycle; an endpoint disabled or deleted meanwhile is skipped.

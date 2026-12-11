@@ -71,8 +71,13 @@ def normalize_host(host: str) -> str:
         raise TargetDenied("host is not a valid hostname") from None
     if len(ascii_host) > MAX_HOST_LENGTH:
         raise TargetDenied(f"host is longer than {MAX_HOST_LENGTH} characters")
-    if not all(_LABEL_RE.match(label) for label in ascii_host.split(".")):
+    labels = ascii_host.split(".")
+    if not all(_LABEL_RE.match(label) for label in labels):
         raise TargetDenied("host is not a valid hostname")
+    # A single label ("sedcdsc") is a typo far more often than an intended host; public
+    # certificates are never issued for one (owner feedback 2026-12-11).
+    if len(labels) < 2:
+        raise TargetDenied("host must be a fully qualified name, e.g. example.com")
     return ascii_host
 
 

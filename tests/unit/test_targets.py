@@ -52,6 +52,12 @@ def test_normalize_host_rejects(raw):
         normalize_host(raw)
 
 
+@pytest.mark.parametrize("raw", ["sedcdsc", "localhost", "Intranet."])
+def test_single_label_host_is_refused(raw):
+    with pytest.raises(TargetDenied, match="fully qualified name"):
+        normalize_host(raw)
+
+
 @pytest.mark.parametrize(
     ("ip", "reason"),
     [
