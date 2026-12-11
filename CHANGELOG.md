@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the new id.
 - UI: search (host, IP, subject, issuer, error), sorting by host, port, connect IP and days
   left (kept across reloads), table headers on one line, larger "Back to top" button (about 2x).
+- UI: the message above the table closes by itself (successes after 5 s, errors after 15 s;
+  the close button stays). Subject and issuer wrap after each comma, so long distinguished
+  names no longer force horizontal scrolling.
 
 ### Fixed
 

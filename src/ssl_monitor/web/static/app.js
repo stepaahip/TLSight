@@ -34,12 +34,34 @@ function el(tag, props = {}, ...children) {
 
 // -- messages --------------------------------------------------------------------------
 
+// Messages close by themselves: successes after 5 s, errors after 15 s.
+const MESSAGE_MS = { ok: 5000, error: 15000 };
+let messageTimer = null;
+
+function hideMessage() {
+  clearTimeout(messageTimer);
+  messageTimer = null;
+  $("message").hidden = true;
+}
+
 function showMessage(text, isError = false) {
   $("messageText").textContent = text;
   $("message").classList.toggle("error", isError);
   $("message").hidden = false;
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(hideMessage, isError ? MESSAGE_MS.error : MESSAGE_MS.ok);
 }
-$("messageClose").addEventListener("click", () => { $("message").hidden = true; });
+$("messageClose").addEventListener("click", hideMessage);
+
+// Distinguished names have no spaces after commas; allow a line break after each comma.
+function dnNode(text) {
+  const span = el("span", { class: "dn" });
+  (text || "").split(",").forEach((part, i, parts) => {
+    span.append(i < parts.length - 1 ? `${part},` : part);
+    if (i < parts.length - 1) span.append(document.createElement("wbr"));
+  });
+  return span;
+}
 
 // -- API -------------------------------------------------------------------------------
 
@@ -205,8 +227,8 @@ function renderRow(ep, index) {
     ipCell(ep),
     daysCell,
     el("td", { class: "nowrap" }, fmtTs(ep.last_checked_at)),
-    el("td", { class: "small" }, failed ? el("span", { class: "error-text" }, ep.last_error || "") : (ep.subject || "")),
-    el("td", { class: "small" }, failed ? "" : (ep.issuer || "")),
+    el("td", { class: "small" }, failed ? el("span", { class: "error-text" }, ep.last_error || "") : dnNode(ep.subject)),
+    el("td", { class: "small" }, failed ? "" : dnNode(ep.issuer)),
     el("td", {}, toggle),
     el("td", {}, actions));
 }

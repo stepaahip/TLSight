@@ -81,6 +81,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 .table th { white-space: nowrap; font-weight: 600; }
 .table td.nowrap { white-space: nowrap; }
 .table td.small { font-size: .875rem; }
+.table .dn { overflow-wrap: anywhere; }
 .table tr.highlight td { background: var(--highlight); transition: background .3s; }
 .actions { display: flex; gap: .5rem; align-items: center; }
 .working { color: var(--muted); font-size: .875rem; white-space: nowrap; }
