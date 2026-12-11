@@ -18,6 +18,10 @@ class FakeWorker:
         self.deliveries = 0
         self.unchecked = 0  # how many calls of check_unchecked() still find work
 
+    def delete_old_checks(self):
+        self.retentions = getattr(self, "retentions", 0) + 1
+        return 0
+
     def check_unchecked(self):
         if self.unchecked:
             self.unchecked -= 1
@@ -218,7 +222,7 @@ def test_main_starts_and_stops(monkeypatch, tmp_path):
     assert len(ran) == 1
     assert (tmp_path / "ipc" / "requests").is_dir()
     log_text = (tmp_path / "logs" / "worker.log").read_text()
-    assert "event=worker_ready schema_version=1" in log_text
+    assert "event=worker_ready schema_version=2" in log_text
     assert "event=stop component=worker" in log_text
 
 

@@ -33,6 +33,7 @@ HEARTBEAT_FILE = Path("/tmp/worker-heartbeat")  # noqa: S108 - tmpfs in the cont
 TICK_SECONDS = 1.0
 DB_HEARTBEAT_SECONDS = 30.0
 ALERT_RETRY_SECONDS = 300.0
+RETENTION_SECONDS = 86400.0  # old checks are deleted once a day (D46), first right after start
 
 
 class Loop:
@@ -55,6 +56,7 @@ class Loop:
         self.next_cycle = now if worker.config.run_on_startup else now + interval
         self.next_db_heartbeat = now
         self.next_alert_retry = now + ALERT_RETRY_SECONDS
+        self.next_retention = now
         self.backlog = False  # an unchecked endpoint was just checked: do not sleep
 
     def _housekeeping(self) -> None:
@@ -83,6 +85,9 @@ class Loop:
         elif now >= self.next_alert_retry:
             self.worker.deliver_alerts()
             self.next_alert_retry = now + ALERT_RETRY_SECONDS
+        if now >= self.next_retention:
+            self.next_retention = now + RETENTION_SECONDS
+            self.worker.delete_old_checks()
 
     def run(self) -> None:
         while not self.stop.is_set():

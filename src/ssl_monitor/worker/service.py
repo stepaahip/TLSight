@@ -12,6 +12,7 @@ import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from ssl_monitor.common.clock import to_iso, utc_now
 from ssl_monitor.common.config import SmtpConfig, WorkerConfig
@@ -130,6 +131,15 @@ class Worker:
         if alert_kind:
             log.info("event=alert_queued endpoint_id=%s kind=%s", endpoint.id, alert_kind)
         return check_id
+
+    def delete_old_checks(self) -> int:
+        """Retention (D46): checks older than CHECK_RETENTION_DAYS, except each endpoint's
+        latest; unused certificates and chains go with them."""
+        cutoff = to_iso(utc_now() - timedelta(days=self.config.check_retention_days))
+        with connect_rw(self.config.db_path) as conn:
+            deleted = store.delete_checks_before(conn, cutoff)
+        log.info("event=retention checks_deleted=%s cutoff=%s", deleted, cutoff)
+        return deleted
 
     def check_unchecked(self) -> bool:
         """Check the oldest enabled endpoint that has no check yet (CSV import adds rows
