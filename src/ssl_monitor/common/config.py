@@ -22,6 +22,8 @@ LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 DEFAULT_TRUSTED_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 DEFAULT_ALLOWED_PORTS = (443, 8443)
 DEFAULT_ALERT_THRESHOLDS_DAYS = (30, 14, 7, 1)
+# Compose network subnets (roadmap D23); Compose passes the same values to the worker.
+DEFAULT_DOCKER_SUBNETS = ("10.30.10.0/24", "10.30.11.0/24", "10.30.12.0/24")
 # Path of the Docker secret file, not a secret itself.
 DEFAULT_SMTP_PASSWORD_FILE = "/run/secrets/smtp_password"  # noqa: S105
 SMTP_TLS_MODES: tuple[SmtpTls, ...] = ("starttls", "ssl", "none")
@@ -131,6 +133,13 @@ def _private_network(text: str) -> Network:
     return network
 
 
+def _docker_subnet(text: str) -> Network:
+    try:
+        return ipaddress.ip_network(text, strict=True)
+    except ValueError as exc:
+        raise ValueError(f"not a network in CIDR form: {text!r} ({exc})") from None
+
+
 def _email(text: str) -> str:
     local, at, domain = text.partition("@")
     if not at or not local or "." not in domain or any(c.isspace() for c in text):
@@ -185,6 +194,8 @@ class WorkerConfig:
     request_ttl_seconds: int = 60
     result_ttl_seconds: int = 120
     max_pending_requests: int = 20
+    max_endpoints: int = 1000
+    docker_subnets: tuple[Network, ...] = ()
     alert_thresholds_days: tuple[int, ...] = DEFAULT_ALERT_THRESHOLDS_DAYS
     alert_error_after_failures: int = 3
     smtp: SmtpConfig = field(default_factory=SmtpConfig)
@@ -279,6 +290,18 @@ def load_worker_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
     if not ports:
         e.errors.append("ALLOWED_PORTS: at least one port is required")
 
+    allowed_private = e.csv("ALLOWED_PRIVATE_NETWORKS", (), _private_network)
+    docker_subnets = e.csv(
+        "DOCKER_SUBNETS", tuple(map(_docker_subnet, DEFAULT_DOCKER_SUBNETS)), _docker_subnet
+    )
+    for allowed in allowed_private:
+        for subnet in docker_subnets:
+            if allowed.version == subnet.version and allowed.overlaps(subnet):
+                e.errors.append(
+                    f"ALLOWED_PRIVATE_NETWORKS: {allowed} overlaps the Compose network {subnet}"
+                    " (DOCKER_SUBNETS): checks could reach the app's own containers"
+                )
+
     config = WorkerConfig(
         db_path=e.abs_path("DB_PATH", "/data/app.db"),
         ipc_dir=e.abs_path("IPC_DIR", "/ipc"),
@@ -290,10 +313,12 @@ def load_worker_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
         connect_timeout_seconds=e.int("CONNECT_TIMEOUT_SECONDS", 5, minimum=1, maximum=60),
         handshake_timeout_seconds=e.int("HANDSHAKE_TIMEOUT_SECONDS", 5, minimum=1, maximum=60),
         allowed_ports=tuple(sorted(set(ports))),
-        allowed_private_networks=e.csv("ALLOWED_PRIVATE_NETWORKS", (), _private_network),
+        allowed_private_networks=allowed_private,
         request_ttl_seconds=e.int("REQUEST_TTL_SECONDS", 60, minimum=5, maximum=3600),
         result_ttl_seconds=e.int("RESULT_TTL_SECONDS", 120, minimum=5, maximum=3600),
         max_pending_requests=e.int("MAX_PENDING_REQUESTS", 20, minimum=1, maximum=1000),
+        max_endpoints=e.int("MAX_ENDPOINTS", 1000, minimum=1, maximum=100_000),
+        docker_subnets=docker_subnets,
         alert_thresholds_days=tuple(sorted(set(thresholds), reverse=True)),
         alert_error_after_failures=e.int("ALERT_ERROR_AFTER_FAILURES", 3, minimum=1, maximum=100),
         smtp=smtp,

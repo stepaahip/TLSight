@@ -51,6 +51,9 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D39 (2026-12-10) | Each check stores every address the host resolved to (`checks.resolved_ips_json`). UI Connect IP column: a manual `connect_ip` as plain text; otherwise the resolved addresses of the last check in small grey text, the one connected to in bold, the first 3 shown and `+N` with the full list on hover; `—` when DNS failed or the host is an IP | Owner request: see which servers answer behind a name |
 | D40 (2026-12-10) | Own small stylesheet instead of Bootstrap (no vendored framework, no CDN) | Owner decision: no third-party UI code; CSP `default-src 'self'` |
 | D41 (2026-12-10) | New web UI: native `title` tooltips (no JS library); temporary "Send test email" button in the header (removed later); ad hoc check stays API only (endpoint page in Phase 5); a row shows "working…" until the worker answers, 30 s timeout → "worker did not answer"; table auto-refresh every 60 s; delete asks for confirmation | Owner decisions for step 2f |
+| D42 (2026-12-11) | No copy of the target policy in web; the worker is the only place that applies it | The worker answers in under a second; a second copy would drift |
+| D43 (2026-12-11) | CSV import and export. Format `host;port;connect_ip` (port default 443, connect IP optional), `;` or `,`, optional header, `#` comments and empty lines skipped, at most 500 rows and 64 KiB; the rules are shown on an ⓘ icon. Imported rows are added without waiting for checks; the worker checks new endpoints in the background and the UI reports failed checks as they arrive. Manual Add still checks at once. Export: all endpoints in the same format | Owner request: a large list is added in seconds, not minutes |
+| D44 (2026-12-11) | Compose networks on fixed subnets, changeable in `.env` (`APP_SUBNET`, `FRONTEND_SUBNET`, `EGRESS_SUBNET`); the worker refuses to start when `ALLOWED_PRIVATE_NETWORKS` overlaps them | D23: allowing internal networks must never reach the project's own containers |
 | D29 (2026-12-08) | Basic target policy moves from Phase 4 into Phase 2 step 2c: ports `ALLOWED_PORTS` (443, 8443), loopback/link-local/multicast/reserved always denied, private ranges denied except `ALLOWED_PRIVATE_NETWORKS` (D23). DNS is resolved fresh on **every** check; the worker connects to the address it has just validated (no second lookup), so DNS changes are followed | Without it the worker would be an open SSRF proxy once it is the only component with network |
 | D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
@@ -302,21 +305,42 @@ Done when: `trivy config` clean (or exceptions with reason + expiry); isolation 
 
 ## Phase 4 — Web and input security
 
-- [ ] `TRUSTED_HOSTS` (default `127.0.0.1,localhost,[::1]`, configurable) on every route.
-- [ ] `X-Requested-By` header required on POST/DELETE; `403` otherwise.
-- [ ] Compose networks with fixed subnets outside `ALLOWED_PRIVATE_NETWORKS` (D23, Phase 3
-      Compose); the worker refuses to start if they overlap.
-- [ ] Target policy in the worker (architecture §6), D11, D12 and D23 — the worker side is built
-      in Phase 2 step 2c (D29); here: same checks repeated in web for fast
-      feedback (worker stays authoritative); tests for denied ranges, mapped IPv6, DNS returning
-      a private address, bad hostnames, ports.
-- [ ] A stored endpoint that violates the policy at check time is recorded as a failed check
+Branch `feature/phase4-input` (batch 1, owner decision 2026-12-11: similar tasks in one batch,
+one question round, one real-host check). Most items were built in Phase 2 (2c–2g).
+
+- [x] `TRUSTED_HOSTS` (default `127.0.0.1,localhost,[::1]`, configurable) on every route.
+      Verified: `test_untrusted_host_is_refused`; real host: foreign `Host` → `400` (2g).
+- [x] `X-Requested-By` header required on POST/PATCH/DELETE; `403` otherwise. Verified:
+      `test_state_change_needs_header`, import route included; real host through edge (2g).
+- [~] Compose networks with fixed subnets outside `ALLOWED_PRIVATE_NETWORKS` (D23, D44); the
+      worker refuses to start if they overlap (`DOCKER_SUBNETS`). Done: Compose `ipam`
+      subnets, config check, tests. Pending: subnet choice (D44), real-host check.
+- [x] Target policy in the worker (architecture §6), D11, D12 and D23 — built in Phase 2 step
+      2c (D29). The web-side copy is dropped (D42). Verified: `test_targets.py` (denied ranges,
+      mapped IPv6, DNS returning a private address, bad hostnames, ports).
+- [x] A stored endpoint that violates the policy at check time is recorded as a failed check
       (`error="target denied: <reason>"`) and counts toward the error alert; never skipped
-      silently.
-- [ ] Vendored Bootstrap, CSP and other headers (D14); no inline scripts.
-- [ ] Parameterised SQL only (constant statements); size caps on responses and history pages.
-- [ ] Secret masking helper + tests; no secrets in logs, results or API.
-- [ ] `SECURITY.md` updated.
+      silently. Verified: `test_checker.py` (denied connect IP, port, DNS answer) — the result
+      is an ordinary failed check, so the alert path of `test_error_alert_after_three_failed_cycles`
+      applies.
+- [x] CSP and other headers; no inline scripts; own CSS instead of vendored Bootstrap (D40
+      replaces D14's Bootstrap part). Verified: `test_index_has_csp_and_no_inline_code`,
+      `test_no_external_resources`, headless Chrome without CSP errors (2f, 2g).
+- [x] Parameterised SQL only (constant statements). Verified: ruff `S608` in CI, no formatted
+      SQL in `src/`. Size caps: request and result files 4 KiB, bodies 4 KiB (edge and web),
+      `MAX_ENDPOINTS` (default 1000) caps the endpoint list and so `/api/endpoints`, CSV import
+      500 rows / 64 KiB. History pages get their `limit` in Phase 5. Verified: tests
+      (`test_endpoint_limit`, `test_bad_requests`, `test_submit_refuses_request_over_4_kib`).
+- [x] Secret masking helper + tests; no secrets in logs, results or API. `mask_secrets` was in
+      the log filters; now also on worker result errors, import reasons and `last_error` in
+      the API. Verified: `test_masking.py`, `test_last_error_is_masked`.
+- [~] CSV import and export (D43): UI import (format help on the ⓘ icon), worker action
+      `import_endpoints` without immediate checks, background checks of new endpoints, failed
+      checks reported in the UI as they arrive; export of all endpoints. Done: tests (IPC
+      validation, worker import, background check order, web routes, end-to-end), headless
+      Chrome. Pending: real-host check.
+- [~] `SECURITY.md` updated (import/export, masking, endpoint limit, subnets). Pending: review
+      with the real-host check.
 
 ## Phase 5 — Certificate details (former P0)
 

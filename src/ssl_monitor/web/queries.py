@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Any
 
 from ssl_monitor.common.clock import days_left, from_iso
+from ssl_monitor.common.masking import mask_secrets
 
 # Latest check per endpoint via the (endpoint_id, id DESC) index; alert state for the UI.
 _ENDPOINTS_SQL = """
@@ -20,6 +21,8 @@ LEFT JOIN checks c ON c.id = (SELECT max(id) FROM checks WHERE endpoint_id = e.i
 LEFT JOIN alert_state a ON a.endpoint_id = e.id
 ORDER BY e.id
 """
+
+_EXPORT_SQL = "SELECT host, port, connect_ip FROM endpoints ORDER BY id"
 
 _STATUS_SQL = """
 SELECT started_at, heartbeat_at, version, commit_sha,
@@ -50,7 +53,7 @@ def endpoints(conn: sqlite3.Connection, now: datetime) -> list[dict[str, Any]]:
                 "created_at": r["created_at"],
                 "last_checked_at": r["checked_at"],
                 "last_ok": bool(r["ok"]) if checked else None,
-                "last_error": r["error"],
+                "last_error": mask_secrets(r["error"]) if r["error"] else None,
                 "connected_ip": r["connected_ip"],
                 "resolved_ips": _json_list(r["resolved_ips_json"]),
                 "not_after_utc": not_after,
@@ -67,3 +70,8 @@ def endpoints(conn: sqlite3.Connection, now: datetime) -> list[dict[str, Any]]:
 def worker_status(conn: sqlite3.Connection) -> dict[str, Any] | None:
     row = conn.execute(_STATUS_SQL).fetchone()
     return dict(row) if row else None
+
+
+def export_rows(conn: sqlite3.Connection) -> list[tuple[str, int, str | None]]:
+    """All endpoints (enabled or not) in id order, for the CSV export."""
+    return [(r["host"], r["port"], r["connect_ip"]) for r in conn.execute(_EXPORT_SQL)]

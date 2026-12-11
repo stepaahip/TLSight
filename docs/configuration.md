@@ -44,7 +44,9 @@ Web has no SMTP, network or secret settings by design.
 | `CONNECT_TIMEOUT_SECONDS` | `5` | TCP connect, 1 … 60 |
 | `HANDSHAKE_TIMEOUT_SECONDS` | `5` | TLS handshake, 1 … 60 |
 | `ALLOWED_PORTS` | `443,8443` | ports a check may connect to (D12) |
-| `ALLOWED_PRIVATE_NETWORKS` | unset | **opt-in, WARNING**: comma-separated CIDRs of private networks checks may reach, e.g. `10.29.0.0/16,10.30.0.0/16` (D23). Only private networks; loopback, link-local, multicast and reserved are refused |
+| `ALLOWED_PRIVATE_NETWORKS` | unset | **opt-in, WARNING**: comma-separated CIDRs of private networks checks may reach, e.g. `10.29.0.0/16,10.20.0.0/16` (D23). Only private networks; loopback, link-local, multicast and reserved are refused; a network that overlaps `DOCKER_SUBNETS` stops the worker |
+| `DOCKER_SUBNETS` | `10.30.10.0/24,10.30.11.0/24,10.30.12.0/24` | the app's own Compose networks; Compose fills it from `APP_SUBNET`, `FRONTEND_SUBNET`, `EGRESS_SUBNET` (do not set it in `.env`) |
+| `MAX_ENDPOINTS` | `1000` | total endpoints; add and CSV import beyond it are denied (1 … 100000) |
 | `REQUEST_TTL_SECONDS` | `60` | older request files are rejected |
 | `RESULT_TTL_SECONDS` | `120` | unread result files are deleted after this |
 | `ALERT_THRESHOLDS_DAYS` | `30,14,7,1` | days before expiry (D16) |
@@ -71,6 +73,9 @@ and an App Password in `secrets/smtp_password` (not the account password).
 | Variable | Default | Notes |
 |---|---|---|
 | `APP_PORT` | `8080` | host port of edge, always on `127.0.0.1` |
+| `APP_SUBNET` | `10.30.10.0/24` | internal `app` network (edge and web) |
+| `FRONTEND_SUBNET` | `10.30.11.0/24` | edge's network for the published port |
+| `EGRESS_SUBNET` | `10.30.12.0/24` | worker's outbound network |
 | `GIT_COMMIT`, `BUILD_DATE` | empty | build arguments: `GIT_COMMIT=$(git rev-parse --short HEAD) BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) docker compose up -d --build` |
 
 ## Host preparation (once)

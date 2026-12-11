@@ -44,6 +44,9 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
 .field-port { flex: 1 1 5rem; }
 .field-ip { flex: 3 1 10rem; }
 .add-form .btn { flex: 1 1 6rem; }
+.file-actions { display: flex; align-items: center; gap: .5rem; margin-top: .75rem; }
+.info { cursor: help; color: var(--primary); font-size: 1.1rem; line-height: 1; }
+a.btn { text-decoration: none; }
 .input { width: 100%; padding: .375rem .75rem; font: inherit; color: inherit; background: #fff;
          border: 1px solid #ced4da; border-radius: var(--radius); }
 .input:focus { outline: 0; border-color: #86b7fe; box-shadow: 0 0 0 .2rem rgba(13, 110, 253, .25); }

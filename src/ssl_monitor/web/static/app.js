@@ -8,9 +8,16 @@ const POLL_MS = 500;
 const ACTION_TIMEOUT_MS = 30000;   // D41
 const REFRESH_MS = 60000;          // D41
 const MAX_IPS_SHOWN = 3;           // D39
+const IMPORT_CHUNK_ROWS = 20;      // ipc.MAX_IMPORT_ROWS
+const IMPORT_CHUNK_BYTES = 3000;   // JSON body per chunk; the request file is capped at 4 KiB
+const WATCH_MS = 3000;             // refresh while imported endpoints wait for their first check
+const MAX_LISTED_ERRORS = 10;
 
 let allEndpoints = [];
 const pending = new Map();         // endpoint id → "working…" label
+const watched = new Set();         // imported endpoint ids without a first check yet
+let watchStats = { ok: 0, failed: [], fresh: [] };  // fresh: failures not shown yet
+let importing = false;
 let sortKey = localStorage.getItem("sortKey") || "";
 let sortDir = localStorage.getItem("sortDir") === "desc" ? -1 : 1;
 
@@ -74,6 +81,7 @@ async function loadEndpoints() {
       return;
     }
     allEndpoints = data.endpoints || [];
+    reportWatched();
     const w = data.worker;
     $("workerText").textContent = w && w.last_cycle_finished_at
       ? `Last cycle (UTC): ${fmtTs(w.last_cycle_finished_at)}` : "";
@@ -317,6 +325,146 @@ async function addEndpoint(event) {
   showMessage(`Cannot add ${host}:${port}: ${failureText(result)}`, true);
 }
 
+// -- CSV import / export (D43) ---------------------------------------------------------
+
+// Parses the file text. Returns {rows: [{line, body}], errors: [{line, text}]}.
+function parseCsv(text, maxRows) {
+  const rows = [], errors = [];
+  let first = true;
+  text.replace(/^\uFEFF/, "").split(/\r?\n/).forEach((raw, i) => {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) return;
+    const fields = line.split(line.includes(";") ? ";" : ",").map((f) => f.trim());
+    const isHeader = first && fields[0].toLowerCase() === "host";
+    first = false;
+    if (isHeader) return;
+    const fail = (text) => errors.push({ line: i + 1, text });
+    if (fields.length > 3) { fail("more than 3 fields"); return; }
+    const [host, portText = "", ip = ""] = fields;
+    if (!host) { fail("host is empty"); return; }
+    if (portText && !/^\d{1,5}$/.test(portText)) { fail("port is not a number"); return; }
+    const body = { host, port: portText ? Number(portText) : 443 };
+    if (ip) body.connect_ip = ip;
+    rows.push({ line: i + 1, body });
+  });
+  if (rows.length > maxRows) {
+    return { rows: [], errors: [{ line: 0, text: `the file has ${rows.length} rows, at most ${maxRows} are allowed` }] };
+  }
+  return { rows, errors };
+}
+
+function chunks(rows) {
+  const out = [];
+  let current = [];
+  for (const row of rows) {
+    const next = [...current, row];
+    const size = JSON.stringify({ rows: next.map((r) => r.body) }).length;
+    if (current.length && (next.length > IMPORT_CHUNK_ROWS || size > IMPORT_CHUNK_BYTES)) {
+      out.push(current);
+      current = [row];
+    } else {
+      current = next;
+    }
+  }
+  if (current.length) out.push(current);
+  return out;
+}
+
+// "\nTitle:\nline1\nline2\n… and N more" (at most MAX_LISTED_ERRORS lines), or "".
+function listErrors(title, errors) {
+  if (!errors.length) return "";
+  const shown = errors.slice(0, MAX_LISTED_ERRORS).join("\n");
+  const more = errors.length > MAX_LISTED_ERRORS ? `\n… and ${errors.length - MAX_LISTED_ERRORS} more` : "";
+  return `\n${title}:\n${shown}${more}`;
+}
+
+async function importCsv(file) {
+  const btn = $("importBtn");
+  const maxRows = Number(btn.dataset.maxRows), maxBytes = Number(btn.dataset.maxBytes);
+  if (file.size > maxBytes) {
+    showMessage(`Cannot import ${file.name}: the file is larger than ${maxBytes / 1024} KiB.`, true);
+    return;
+  }
+  const { rows, errors } = parseCsv(await file.text(), maxRows);
+  const lines = () => errors.sort((a, b) => a.line - b.line)
+    .map((e) => (e.line ? `line ${e.line}: ${e.text}` : e.text));
+  if (!rows.length) {
+    showMessage(`Nothing imported from ${file.name}.${listErrors("Errors", lines())}`, true);
+    return;
+  }
+  btn.disabled = true;
+  importing = true;
+  watchStats = { ok: 0, failed: [], fresh: [] };
+  let added = 0, exists = 0, done = 0;
+  try {
+    for (const chunk of chunks(rows)) {
+      btn.textContent = `Importing… ${done}/${rows.length}`;
+      let result;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        result = await workerAction("POST", "/api/endpoints/import", { rows: chunk.map((r) => r.body) });
+        if (!(result.status === "http" && /too many pending/.test(result.error))) break;
+        await sleep(1000);  // queue full (429): wait and send the chunk again
+      }
+      if (result.status === "ok") {
+        added += result.data.added.length;
+        exists += result.data.exists;
+        result.data.added.forEach((id) => watched.add(id));
+        result.data.failed.forEach((f) => errors.push({ line: chunk[f.index].line, text: f.error }));
+      } else {
+        chunk.forEach((r) => errors.push({ line: r.line, text: failureText(result) }));
+      }
+      done += chunk.length;
+    }
+    await loadEndpoints();
+  } finally {
+    importing = false;
+    btn.disabled = false;
+    btn.textContent = "Import CSV";
+  }
+  let text = `Imported ${file.name}: ${added} added, ${exists} already monitored, ` +
+    `${errors.length} not imported.${listErrors("Not imported", lines())}`;
+  if (added && !watched.size) {
+    text += `\n${checksDone()}`;            // all checks finished during the import
+  } else if (added) {
+    text += "\nNew endpoints are being checked in the background." +
+      listErrors("Check failed so far", watchStats.fresh);
+  }
+  watchStats.fresh = [];
+  showMessage(text, errors.length > 0 || watchStats.failed.length > 0);
+}
+
+function checksDone() {
+  const { ok, failed } = watchStats;
+  return `Background checks of imported endpoints finished: ${ok} ok, ${failed.length} failed.` +
+    listErrors("Check failed", failed);
+}
+
+// After an import: reports failed first checks as they arrive, then a summary.
+function reportWatched() {
+  if (!watched.size) return;
+  const byId = new Map(allEndpoints.map((ep) => [ep.id, ep]));
+  for (const id of [...watched]) {
+    const ep = byId.get(id);
+    if (!ep) { watched.delete(id); continue; }          // deleted meanwhile
+    if (!ep.last_checked_at) continue;
+    watched.delete(id);
+    if (ep.last_ok === false) {
+      const text = `${target(ep)}: ${ep.last_error}`;
+      watchStats.failed.push(text);
+      watchStats.fresh.push(text);
+    } else {
+      watchStats.ok += 1;
+    }
+  }
+  if (importing) return;                                 // the import summary reports them
+  if (!watched.size) {
+    showMessage(checksDone(), watchStats.failed.length > 0);
+  } else if (watchStats.fresh.length) {
+    showMessage(listErrors("Check failed", watchStats.fresh).trim(), true);
+  }
+  watchStats.fresh = [];
+}
+
 async function runCheck(ep) {
   const result = await withRow(ep, "checking…", () =>
     workerAction("POST", `/api/endpoints/${ep.id}/check`));
@@ -383,12 +531,23 @@ document.querySelectorAll(".sort-btn").forEach((btn) => {
 $("searchInput").addEventListener("input", render);
 $("addForm").addEventListener("submit", addEndpoint);
 $("testEmailBtn").addEventListener("click", sendTestEmail);
+$("importBtn").addEventListener("click", () => $("importFile").click());
+$("importFile").addEventListener("change", (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";  // the same file can be chosen again
+  if (file) importCsv(file);
+});
 
 const toTop = $("toTop");
 window.addEventListener("scroll", () => {
   toTop.classList.toggle("show", window.scrollY > 300);
 }, { passive: true });
 toTop.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+
+// Faster refresh while imported endpoints wait for their first check (D43).
+setInterval(() => {
+  if (watched.size && !document.hidden && pending.size === 0) loadEndpoints();
+}, WATCH_MS);
 
 // Auto-refresh (D41); skipped while the tab is hidden or an action is running.
 setInterval(() => {

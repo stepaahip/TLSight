@@ -131,6 +131,16 @@ class Worker:
             log.info("event=alert_queued endpoint_id=%s kind=%s", endpoint.id, alert_kind)
         return check_id
 
+    def check_unchecked(self) -> bool:
+        """Check the oldest enabled endpoint that has no check yet (CSV import adds rows
+        without checking them, roadmap D43). Returns True when one was checked."""
+        with connect_rw(self.config.db_path) as conn:
+            endpoint = store.next_unchecked_endpoint(conn)
+        if endpoint is None:
+            return False
+        self.check_endpoint(endpoint, "scheduled", only_enabled=True)
+        return True
+
     def run_cycle(
         self,
         stop: threading.Event | None = None,

@@ -206,6 +206,68 @@ def test_actions_write_requests(env, method, url, body, action, params):
     assert (req["action"], req["params"]) == (action, params)
 
 
+def test_import_writes_one_request_per_chunk(env):
+    client, _, ipc_dir = env
+    rows = [{"host": " a.test "}, {"host": "b.test", "port": 8443, "connect_ip": "192.0.2.1"}]
+
+    r = client.post("/api/endpoints/import", json={"rows": rows}, headers=H)
+
+    assert r.status_code == 202
+    [req] = pending_requests(ipc_dir)
+    assert req["action"] == "import_endpoints"
+    assert req["params"]["rows"] == [
+        {"host": "a.test", "port": 443, "connect_ip": None},
+        {"host": "b.test", "port": 8443, "connect_ip": "192.0.2.1"},
+    ]
+    assert client.post("/api/endpoints/import", json={"rows": rows}).status_code == 403
+
+
+def test_export_csv(env):
+    client, db, _ = env
+    add(db, "a.test")
+    off = add(db, "b.test", enabled=False)
+    with connect_rw(db) as conn:
+        conn.execute("UPDATE endpoints SET connect_ip = '192.0.2.1' WHERE id = ?", (off,))
+
+    with client.get("/api/endpoints/export.csv") as r:
+        assert r.status_code == 200
+        assert r.mimetype == "text/csv"
+        assert r.headers["Cache-Control"] == "no-store"
+        disposition = r.headers["Content-Disposition"]
+        assert re.fullmatch(r'attachment; filename="ssl-monitor-endpoints-\d{8}\.csv"', disposition)
+        assert r.get_data(as_text=True) == (
+            "host;port;connect_ip\r\na.test;443;\r\nb.test;443;192.0.2.1\r\n"
+        )
+
+
+def test_export_neutralises_formula_cells():
+    from ssl_monitor.web import csvfile
+
+    text = csvfile.export([("=cmd", 443, "@x"), ("a;b", 443, None)])
+
+    assert text.splitlines()[1:] == ["'=cmd;443;'@x", '"a;b";443;']
+
+
+def test_last_error_is_masked(env):
+    client, db, _ = env
+    endpoint_id = add(db, "a.test")
+    insert_check(db, endpoint_id, ok=0, error="failed: password=hunter2", not_after_utc=None)
+
+    [ep] = client.get("/api/endpoints").json["endpoints"]
+
+    assert "hunter2" not in ep["last_error"]
+
+
+def test_index_shows_import_limits(env):
+    client, _, _ = env
+
+    html = client.get("/").get_data(as_text=True)
+
+    assert 'data-max-rows="500"' in html
+    assert 'data-max-bytes="65536"' in html
+    assert "At most 500 rows and 64 KiB" in html
+
+
 def test_state_change_needs_header(env):
     client, _, ipc_dir = env
 
@@ -236,6 +298,17 @@ def test_state_change_needs_header(env):
         ("post", "/api/endpoints/0/check", {}, 400, "positive integer"),
         ("post", "/api/endpoints", {"json": {"host": "a" * 5000}}, 413, ""),
         ("get", "/api/nothing", {}, 404, ""),
+        ("post", "/api/endpoints/import", {"json": {"rows": "a"}}, 400, '{"rows": [...]}'),
+        ("post", "/api/endpoints/import", {"json": {"rows": [], "x": 1}}, 400, "rows"),
+        ("post", "/api/endpoints/import", {"json": {"rows": []}}, 400, "list of 1-20"),
+        ("post", "/api/endpoints/import", {"json": {"rows": ["a.test"]}}, 400, "rows[0].host"),
+        (
+            "post",
+            "/api/endpoints/import",
+            {"json": {"rows": [{"host": "a.test", "port": 443, "x": 1}]}},
+            400,
+            "unknown fields: x",
+        ),
     ],
 )
 def test_bad_requests(env, method, url, kwargs, status, error):
@@ -309,6 +382,24 @@ def test_web_and_worker_end_to_end(env):
         90,
     )
     assert ep["resolved_ips"] == ["192.0.2.1", "2001:db8::1"]
+
+    # CSV import: added without a check, then checked in the background.
+    rows = [{"host": "b.test"}, {"host": "a.test"}, {"host": "c.test", "port": 22}]
+    request_id = client.post("/api/endpoints/import", json={"rows": rows}, headers=H).json[
+        "request_id"
+    ]
+    processor.process()
+    data = client.get(f"/api/requests/{request_id}").json["data"]
+    assert (len(data["added"]), data["exists"], [f["index"] for f in data["failed"]]) == (
+        1,
+        1,
+        [2],
+    )
+    new = next(e for e in client.get("/api/endpoints").json["endpoints"] if e["host"] == "b.test")
+    assert new["last_checked_at"] is None
+    assert worker.check_unchecked() is True
+    new = next(e for e in client.get("/api/endpoints").json["endpoints"] if e["host"] == "b.test")
+    assert new["last_ok"] is True
 
 
 # -- metrics -----------------------------------------------------------------------------

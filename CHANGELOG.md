@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CSV import and export of endpoints (`host;port;connect_ip`, `;` or `,`, optional header,
+  `#` comments; at most 500 rows and 64 KiB; format help on an ⓘ icon). Imported rows are
+  added without waiting for checks; the worker checks new endpoints in the background and the
+  UI reports failed checks as they arrive, then a summary. Manual Add still checks at once.
+  API: `POST /api/endpoints/import` (worker action `import_endpoints`, 20 rows per request),
+  `GET /api/endpoints/export.csv`.
+- `MAX_ENDPOINTS` (default 1000): add and import beyond it are denied.
+
+### Security
+
+- Compose networks on fixed subnets (`APP_SUBNET`, `FRONTEND_SUBNET`, `EGRESS_SUBNET`); the
+  worker refuses to start when `ALLOWED_PRIVATE_NETWORKS` overlaps them (`DOCKER_SUBNETS`).
+- Secret masking also on worker result errors and on `last_error` in the API.
+- Oversized request files are refused by web with a clear `400` instead of an internal error.
+
 ## [0.2.0] - 2026-12-11
 
 ### Security

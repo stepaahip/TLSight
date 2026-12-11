@@ -68,6 +68,10 @@ Starlette + Uvicorn would mean a rewrite without a security gain for this size.
 | healthcheck | `GET /edge-health` (HAProxy `monitor-uri`, edge itself) | `GET /health` (Python `http.client`, `Host: localhost`) | heartbeat file age in `/tmp` (< 120 s) |
 | `depends_on` | web healthy | worker healthy (schema migrated) | – |
 
+Networks have fixed subnets (D23): `app` `10.30.10.0/24`, `frontend` `10.30.11.0/24`,
+`egress` `10.30.12.0/24`, changeable with `APP_SUBNET`, `FRONTEND_SUBNET`, `EGRESS_SUBNET`.
+Compose passes the same values to the worker as `DOCKER_SUBNETS` (§6).
+
 Common: fixed project `name: ssl-monitor`, `restart: unless-stopped`, `stop_grace_period: 30s`,
 logging `json-file` with `max-size: 10m`, `max-file: 3`. Base images pinned by tag + digest.
 Until images are published (Phase 8) `docker-compose.yml` builds them locally (`build:`, image
@@ -111,6 +115,7 @@ Request:
 | `delete_endpoint` | `endpoint_id` | ok (hard delete, cascades) |
 | `check_endpoint` | `endpoint_id` | check id |
 | `adhoc_check` | `host`, `port`, `connect_ip` (optional) | check summary (not stored) |
+| `import_endpoints` | `rows`: 1–20 objects `{host, port, connect_ip?}` | `added` (ids), `exists` (count), `failed` (`[{index, error}]`) |
 | `send_test_email` | none | ok / SMTP error text (no secrets) |
 
 Worker validation (everything else is rejected and logged):
@@ -119,13 +124,16 @@ Worker validation (everything else is rejected and logged):
 - `v == 1`; `id` matches the UUID4 regex and equals the file name;
 - `action` from the allow list; params checked per action: `endpoint_id` a positive `int`
   (not `bool`), `enabled` a real `bool`, `host`/`port`/`connect_ip` by the target policy (§6);
+  `rows` a list of 1–20 objects with exactly the `add_endpoint` keys, each checked the same way;
 - `created_at` not older than `REQUEST_TTL_SECONDS` (default 60) and not in the future;
 - at most `MAX_PENDING_REQUESTS` (default 20) files processed; extra files are deleted and logged.
 
 - files are opened without following links and must be regular files; the request file is
   deleted before the action runs (a request that crashes the worker is not retried);
-- `host`, `port`, `connect_ip` of `add_endpoint`/`adhoc_check` pass the policy without DNS
-  (syntax, allowed port, IP literals); DNS is checked on every check (§6);
+- `host`, `port`, `connect_ip` of `add_endpoint`/`adhoc_check`/`import_endpoints` pass the
+  policy without DNS
+  (syntax, allowed port, IP literals); DNS is checked on every check (§6); a new endpoint
+  beyond `MAX_ENDPOINTS` (default 1000) is `denied`;
 - requests are taken oldest first, also between endpoints of a running cycle, so the UI does
   not wait for a long cycle; an endpoint disabled or deleted meanwhile is skipped.
 
@@ -141,7 +149,10 @@ Result:
 `not_found`; `denied` (target policy, `error` has the reason); `error` (SMTP failure or an
 internal error, safe text); `rejected` (invalid request; written whenever the file name is a
 valid id, so the UI does not wait for its timeout; `action` is then `null`). A new endpoint is
-checked at once (`data.check_id`). The test email goes only to `ALERT_TO`; the UI cannot name
+checked at once (`data.check_id`). Imported endpoints are not: the worker loop checks enabled
+endpoints without any check one per pass (each tick and between endpoints of a cycle), without
+sleeping while such endpoints remain, so request files are answered during a large import
+(D43). Import results list failed rows only, with reasons shortened to 100 characters. The test email goes only to `ALERT_TO`; the UI cannot name
 a recipient. Result files are capped at 4 KiB too: long certificate fields are shortened and
 an ad hoc check returns at most 10 SAN names plus their count.
 
@@ -161,6 +172,8 @@ answers `202 {"request_id"}`; the UI polls `GET /api/requests/<id>` (`202 {"stat
 | `PATCH /api/endpoints/<id>` `{enabled}` | `update_endpoint` |
 | `DELETE /api/endpoints/<id>` | `delete_endpoint` |
 | `POST /api/endpoints/<id>/check` | `check_endpoint` |
+| `POST /api/endpoints/import` `{rows: [{host, port?, connect_ip?}]}` | `import_endpoints`; the UI reads the CSV file and sends chunks of at most 20 rows (D43) |
+| `GET /api/endpoints/export.csv` | all endpoints as `host;port;connect_ip` with a header line, `Content-Disposition: attachment` |
 | `POST /api/check` `{host, port?, connect_ip?}` | `adhoc_check` (API only, D41) |
 | `POST /api/test-email` | `send_test_email` (temporary UI button, D41) |
 | `GET /api/requests/<id>` | result polling |
@@ -184,13 +197,13 @@ State-changing requests need `X-Requested-By: ssl-monitor` (`403` otherwise) and
 - Always denied: loopback, link-local (incl. `169.254.169.254`), multicast, unspecified,
   reserved, IPv4-mapped/compat forms of denied addresses.
 - Private ranges (RFC 1918, ULA `fc00::/7`, CGNAT `100.64.0.0/10`) are denied by default.
-  `ALLOWED_PRIVATE_NETWORKS` (comma-separated CIDRs, e.g. `10.29.0.0/16,10.30.0.0/16`)
+  `ALLOWED_PRIVATE_NETWORKS` (comma-separated CIDRs, e.g. `10.29.0.0/16,10.20.0.0/16`)
   allows only those networks (internal certificates) and logs a WARNING at startup listing them.
   Loopback and link-local stay denied even if listed (startup error). Roadmap D23.
-- The Compose networks of this project use fixed subnets that do not overlap
-  `ALLOWED_PRIVATE_NETWORKS` (checked at worker startup), so allowing internal networks never
-  lets the checker reach the project's own containers. Note: Docker's default address pools are
-  in `172.17.0.0/12`, which contains `10.29/16` and `10.30/16`.
+- The Compose networks of this project use fixed subnets (§4, `DOCKER_SUBNETS`); the worker
+  refuses to start when `ALLOWED_PRIVATE_NETWORKS` overlaps them, so allowing internal networks
+  never lets the checker reach the project's own containers. Note: Docker's default address
+  pools are in `172.17.0.0/12`, which contains `10.29/16` and `10.30/16`.
 - Timeouts: connect 5 s, handshake 5 s. Peer certificate size capped.
 - The same policy applies to stored endpoints at check time, not only when they are added.
   A denied stored endpoint produces a failed check (`error="target denied: <reason>"`) that is

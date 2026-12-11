@@ -22,7 +22,7 @@ from ssl_monitor.common.config import WebConfig, load_web_config
 from ssl_monitor.common.db import connect_ro
 from ssl_monitor.common.logs import ACCESS_LOGGER, log_startup, setup_access_log, setup_logging
 from ssl_monitor.common.version import build_info
-from ssl_monitor.web import metrics, queries
+from ssl_monitor.web import csvfile, metrics, queries
 
 log = logging.getLogger("ssl_monitor.web")
 access_log = logging.getLogger(ACCESS_LOGGER)
@@ -165,7 +165,12 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
 
     @app.get("/")
     def index() -> str:
-        return render_template("index.html", app_version=build.display())
+        return render_template(
+            "index.html",
+            app_version=build.display(),
+            import_max_rows=csvfile.IMPORT_MAX_ROWS,
+            import_max_kib=csvfile.IMPORT_MAX_BYTES // 1024,
+        )
 
     @app.get("/health")
     def health() -> tuple[Response, int]:
@@ -201,6 +206,27 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
     @app.post("/api/endpoints")
     def add_endpoint() -> tuple[Response, int]:
         return submit("add_endpoint", _target_params(body()))
+
+    @app.post("/api/endpoints/import")
+    def import_endpoints() -> tuple[Response, int]:
+        # The UI parses the CSV file and sends it in chunks of at most ipc.MAX_IMPORT_ROWS
+        # rows; each chunk is one request file (roadmap D43).
+        data = body()
+        if set(data) != {"rows"} or not isinstance(data["rows"], list):
+            raise ipc.RequestRejected('body must be {"rows": [...]}')
+        rows = [_target_params(r if isinstance(r, dict) else {}) for r in data["rows"]]
+        return submit("import_endpoints", {"rows": rows})
+
+    @app.get("/api/endpoints/export.csv")
+    def export_endpoints() -> Response:
+        with connect_ro(config.db_path) as conn:
+            rows = queries.export_rows(conn)
+        name = f"ssl-monitor-endpoints-{utc_now():%Y%m%d}.csv"
+        return Response(
+            csvfile.export(rows),
+            mimetype="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        )
 
     @app.patch("/api/endpoints/<int:endpoint_id>")
     def update_endpoint(endpoint_id: int) -> tuple[Response, int]:

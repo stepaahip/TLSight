@@ -15,8 +15,8 @@ It also exports Prometheus metrics.
 Three containers: **edge** (HAProxy, the only published port, `127.0.0.1:8080`), **web**
 (Flask UI and API, read-only database, no internet, no secrets) and **worker** (scheduled and
 on-demand checks every 12 hours by default, email alerts, the only database writer).
-Implemented: add, on/off, run, delete, ad hoc check (API), search and sorting, duplicates
-refused, resolved addresses per check, alerts on thresholds 30/14/7/1 days, on expiry, on
+Implemented: add, on/off, run, delete, CSV import and export, ad hoc check (API), search and
+sorting, duplicates refused, resolved addresses per check, alerts on thresholds 30/14/7/1 days, on expiry, on
 repeated check errors and on recovery, `/metrics`. Not yet: certificate details page, chain,
 trust status, history view (see the roadmap).
 
@@ -29,6 +29,7 @@ trust status, history view (see the roadmap).
 - A page per endpoint with certificate details, issuing CA, presented and verified chain and
   history; download each certificate or the whole chain (PEM, DER, PEM bundle, PKCS#7, ZIP).
 - Search and sorting in the endpoint list; duplicates are refused.
+- CSV import (checked in the background) and export of the endpoint list.
 - Email alerts on thresholds (default 30/14/7/1 days), on expiry and on recovery, without
   duplicates.
 - Prometheus metrics at `/metrics`.

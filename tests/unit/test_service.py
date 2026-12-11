@@ -205,3 +205,32 @@ def test_stop_between_endpoints(db, worker):
     stop.set()
 
     assert worker.run_cycle(stop) == 0
+
+
+def test_check_unchecked_takes_oldest_enabled_endpoint_without_checks(db, worker):
+    checked = add(db, "checked.test")
+    worker.check_endpoint(store.Endpoint(checked, "checked.test", 443, None, True), "manual")
+    add(db, "off.test", enabled=False)
+    add(db, "first.test")
+    add(db, "second.test")
+    worker.check.calls.clear()
+
+    assert worker.check_unchecked() is True
+    assert worker.check_unchecked() is True
+    assert worker.check_unchecked() is False
+
+    assert worker.check.calls == ["first.test", "second.test"]
+    triggers = rows(
+        db,
+        "SELECT e.host, c.trigger FROM checks c JOIN endpoints e ON e.id = c.endpoint_id"
+        " WHERE e.host = 'first.test'",
+    )
+    assert triggers == [("first.test", "scheduled")]
+
+
+def test_check_unchecked_failed_check_is_not_repeated(db, worker):
+    add(db, "down.test")
+    worker.check.fail = True
+
+    assert worker.check_unchecked() is True
+    assert worker.check_unchecked() is False

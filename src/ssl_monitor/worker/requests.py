@@ -20,6 +20,7 @@ from typing import Any
 from ssl_monitor.common import ipc
 from ssl_monitor.common.clock import to_iso, utc_now
 from ssl_monitor.common.db import connect_rw
+from ssl_monitor.common.masking import mask_secrets
 from ssl_monitor.worker import mailer, store
 from ssl_monitor.worker.checker import CheckResult
 from ssl_monitor.worker.service import Worker
@@ -30,6 +31,8 @@ log = logging.getLogger("ssl_monitor.worker.requests")
 # Result files are capped at 4 KiB like requests: long certificate fields are shortened.
 MAX_TEXT_CHARS = 256
 MAX_SAN_ITEMS = 10
+# Import results list only failed rows; reasons are shortened so 20 rows fit in 4 KiB.
+MAX_IMPORT_ERROR_CHARS = 100
 
 TEST_EMAIL_SUBJECT = "[SSL] Test email"
 TEST_EMAIL_BODY = (
@@ -189,7 +192,7 @@ class RequestProcessor:
                 outcome.status,
                 now=utc_now(),
                 data=outcome.data,
-                error=_short(outcome.error),
+                error=_short(mask_secrets(outcome.error) if outcome.error else None),
             )
         except (OSError, ValueError) as exc:
             log.error("event=result_write_failed id=%s error=%r", request_id, str(exc))
@@ -209,16 +212,25 @@ class RequestProcessor:
                 return self._check(p["endpoint_id"])
             case "adhoc_check":
                 return self._adhoc(p["host"], p["port"], p["connect_ip"])
+            case "import_endpoints":
+                return self._import(p["rows"])
             case "send_test_email":
                 return self._test_email()
         raise AssertionError(f"unhandled action {request.action}")  # validated before
 
-    def _add(self, host: str, port: int, connect_ip: str | None) -> Outcome:
+    def _insert(self, host: str, port: int, connect_ip: str | None) -> Outcome:
+        """Policy, endpoint limit and insert; shared by add and import. No check here."""
         try:
             target = validate_static(host, port, connect_ip, self.worker.policy)
         except TargetDenied as exc:
             return Outcome("denied", error=exc.reason)
         with connect_rw(self.config.db_path) as conn:
+            existing = store.find_endpoint(conn, target.host, target.port, target.connect_ip)
+            if existing is not None:
+                return Outcome("exists", {"endpoint_id": existing})
+            if store.count_endpoints(conn) >= self.config.max_endpoints:
+                limit = self.config.max_endpoints
+                return Outcome("denied", error=f"endpoint limit reached ({limit}, MAX_ENDPOINTS)")
             endpoint_id, created = store.insert_endpoint(
                 conn, target.host, target.port, target.connect_ip, to_iso(utc_now())
             )
@@ -231,10 +243,41 @@ class RequestProcessor:
             target.port,
             target.connect_ip,
         )
+        return Outcome("ok", {"endpoint_id": endpoint_id, "target": target})
+
+    def _add(self, host: str, port: int, connect_ip: str | None) -> Outcome:
+        outcome = self._insert(host, port, connect_ip)
+        if outcome.status != "ok":
+            return outcome
+        endpoint_id, target = outcome.data["endpoint_id"], outcome.data["target"]
         # Checked right away so the table has data at once (owner decision, step 2e).
         endpoint = store.Endpoint(endpoint_id, target.host, target.port, target.connect_ip, True)
         check_id = self.worker.check_endpoint(endpoint, "manual")
         return Outcome("ok", {"endpoint_id": endpoint_id, "check_id": check_id})
+
+    def _import(self, rows: list[dict[str, Any]]) -> Outcome:
+        """Add rows without checking them; new endpoints are checked in the background
+        (`Worker.check_unchecked`, roadmap D43). Lists failed rows by index."""
+        added, exists, failed = [], 0, []
+        for index, row in enumerate(rows):
+            outcome = self._insert(row["host"], row["port"], row["connect_ip"])
+            if outcome.status == "ok":
+                added.append(outcome.data["endpoint_id"])
+            elif outcome.status == "exists":
+                exists += 1
+            else:
+                reason = mask_secrets(outcome.error or outcome.status)
+                if len(reason) > MAX_IMPORT_ERROR_CHARS:
+                    reason = reason[: MAX_IMPORT_ERROR_CHARS - 3] + "..."
+                failed.append({"index": index, "error": reason})
+        log.info(
+            "event=endpoints_imported rows=%s added=%s exists=%s failed=%s",
+            len(rows),
+            len(added),
+            exists,
+            len(failed),
+        )
+        return Outcome("ok", {"added": added, "exists": exists, "failed": failed})
 
     def _update(self, endpoint_id: int, enabled: bool) -> Outcome:
         with connect_rw(self.config.db_path) as conn:
