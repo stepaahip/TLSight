@@ -1,56 +1,121 @@
+# SSL Expiry Monitor (architecture §4). Only edge publishes a port, on 127.0.0.1.
+#   edge   ── app (internal) ── web        web: DB read-only, no secrets, no internet
+#   edge   ── frontend                     only for the published port
+#   worker ── egress                       worker: the only DB writer, network user, mailer
+#   web ⇄ worker only through request files on the `ipc` volume.
+#
+# Before the first start (once, on the host):
+#   sudo install -d -o 10001 -g "$(id -g)" -m 2750 logs/web logs/worker
+#   secrets/smtp_password: see docs/configuration.md (may be empty without SMTP)
+# After changing .env: `docker compose up -d` (recreate), not `restart`.
+name: ssl-monitor
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs:
+    - /tmp:size=16m,mode=1777
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  # A running check finishes before exit (connect + handshake timeouts per address).
+  stop_grace_period: 30s
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+x-build-args: &build-args
+  # Shown next to the version: GIT_COMMIT=$(git rev-parse --short HEAD) docker compose build
+  GIT_COMMIT: ${GIT_COMMIT:-}
+  BUILD_DATE: ${BUILD_DATE:-}
+
 services:
-  ssl-monitor:
-    build: 
-      context: .
-      network: host
-      args:
-        # Shown next to the version in the UI: GIT_COMMIT=$(git rev-parse --short HEAD)
-        GIT_COMMIT: ${GIT_COMMIT:-}
-    container_name: ssl-monitor-web
-    ports:
-      # Localhost only: no authentication yet (roadmap D2).
-      - "127.0.0.1:${APP_PORT:-8080}:8000"
-    environment:
-      - TZ=Europe/Kyiv
-      - DB_PATH=/data/app.db
-      # No SMTP settings or secrets here: web never sends email.
-    command: >
-      sh -lc "mkdir -p /logs &&
-      gunicorn -w 1 --threads 8 -k gthread -b 0.0.0.0:8000
-      --timeout 120 --graceful-timeout 30 --keep-alive 2
-      --access-logfile /logs/access.log
-      --error-logfile /logs/gunicorn-error.log
-      --log-level info
-      app.main:app"
-    volumes:
-      - ssl_monitor_data:/data
-      - ./logs:/logs
-  ssl-monitor-scheduler:
+  edge:
+    <<: *hardening
     build:
       context: .
-      network: host
-      args:
-        GIT_COMMIT: ${GIT_COMMIT:-}
-    container_name: ssl-monitor-scheduler
+      dockerfile: docker/edge/Dockerfile
+      args: *build-args
+    image: ssl-monitor-edge:local
+    ports:
+      # Localhost only: no authentication yet (roadmap D2).
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    networks: [app, frontend]
+    depends_on:
+      web:
+        condition: service_healthy
+
+  web:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+      args: *build-args
+    image: ssl-monitor-web:local
     environment:
-      - TZ=Europe/Kyiv
-      - DB_PATH=/data/app.db
-      - SCHED_INTERVAL_SECONDS=${SCHED_INTERVAL_SECONDS:-60}
-      - RUN_ON_STARTUP=1
-      - ENABLE_SCHEDULER=1
-      - FERNET_KEY=${FERNET_KEY}
-      - SMTP_HOST=${SMTP_HOST}
-      - SMTP_PORT=${SMTP_PORT:-587}
-      - SMTP_USER=${SMTP_USER}
-      - SMTP_PASSWORD=${SMTP_PASSWORD}
-      - SMTP_FROM=${SMTP_FROM}
-      - ALERT_TO=${ALERT_TO}
-      - SMTP_STARTTLS=${SMTP_STARTTLS:-1}
+      # Host names the UI is opened with; keep localhost (health checks use it).
+      TRUSTED_HOSTS: ${TRUSTED_HOSTS:-localhost,127.0.0.1,[::1]}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:
-      - ssl_monitor_data:/data
-      - ./logs:/logs
-    command: ["python", "-m", "app.scheduler"]
-    restart: unless-stopped
-      
+      - data:/data:ro
+      - ipc:/ipc
+      - ./logs/web:/logs
+    networks: [app]
+    depends_on:
+      worker:
+        condition: service_healthy
+
+  worker:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: docker/worker.Dockerfile
+      args: *build-args
+    image: ssl-monitor-worker:local
+    environment:
+      CHECK_INTERVAL_SECONDS: ${CHECK_INTERVAL_SECONDS:-43200}
+      RUN_ON_STARTUP: ${RUN_ON_STARTUP:-true}
+      ALLOWED_PORTS: ${ALLOWED_PORTS:-443,8443}
+      ALLOWED_PRIVATE_NETWORKS: ${ALLOWED_PRIVATE_NETWORKS:-}
+      ALERT_THRESHOLDS_DAYS: ${ALERT_THRESHOLDS_DAYS:-30,14,7,1}
+      ALERT_ERROR_AFTER_FAILURES: ${ALERT_ERROR_AFTER_FAILURES:-3}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_TLS: ${SMTP_TLS:-starttls}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      ALERT_TO: ${ALERT_TO:-}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    secrets: [smtp_password]
+    volumes:
+      - data:/data
+      - ipc:/ipc
+      - ./logs/worker:/logs
+    networks: [egress]
+
+  # Read-only DB shell: docker compose --profile tools run --rm sqlite
+  sqlite:
+    profiles: [tools]
+    image: ssl-monitor-web:local
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    volumes:
+      - data:/data:ro
+    entrypoint: ["python", "-m", "sqlite3", "/data/app.db"]
+
+networks:
+  app:
+    internal: true # no route outside: web cannot reach the internet
+  frontend: {} # only for edge's published port
+  egress: {} # worker's outbound connections (checks, SMTP)
+
 volumes:
-  ssl_monitor_data:
+  data:
+  ipc:
+
+secrets:
+  smtp_password:
+    file: ./secrets/smtp_password

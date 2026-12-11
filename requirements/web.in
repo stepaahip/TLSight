@@ -1,6 +1,3 @@
 # Direct runtime dependencies of the web image. Lock: requirements/web.txt (pip-compile --generate-hashes).
 flask>=3.1        # web framework; >=3.1 for TRUSTED_HOSTS (architecture §3)
 gunicorn          # WSGI server (gthread, workers=1, architecture §11)
-# TEMPORARY: legacy /metrics in app/main.py uses it. Removed in Phase 2 when web builds the
-# text exposition itself (roadmap D7).
-prometheus-client

@@ -54,27 +54,37 @@ Existing code is Flask; the web part becomes small (read-only views, request fil
 has `TRUSTED_HOSTS` for the Host allow list, Jinja2 auto-escapes, no async stack is needed.
 Starlette + Uvicorn would mean a rewrite without a security gain for this size.
 
-## 4. Compose layout (target)
+## 4. Compose layout
 
 | Setting | edge | web | worker |
 |---|---|---|---|
-| `user` | haproxy image user (non-root) | `10001:10001` | `10001:10001` |
+| user (image `USER`) | `haproxy` (UID 99, image user) | `10001:10001` | `10001:10001` |
 | `read_only: true` + `tmpfs: /tmp` | yes | yes | yes |
 | `cap_drop: [ALL]`, `no-new-privileges:true` | yes | yes | yes |
-| `ports` | `127.0.0.1:${APP_PORT:-8080}:8000` | – | – |
-| `networks` | `frontend`, `app` | `app` | `egress` |
+| `ports` | `127.0.0.1:${APP_PORT:-8080}:8080` | – | – |
+| `networks` | `frontend`, `app` | `app` (internal) | `egress` |
 | volumes | – | `data:/data:ro`, `ipc:/ipc`, `./logs/web:/logs` | `data:/data`, `ipc:/ipc`, `./logs/worker:/logs` |
 | `secrets` | – | – | `smtp_password` |
-| healthcheck | HTTP to web via proxy | `GET /health` (Python urllib) | heartbeat file age in `/tmp` |
+| healthcheck | `GET /edge-health` (HAProxy `monitor-uri`, edge itself) | `GET /health` (Python `http.client`, `Host: localhost`) | heartbeat file age in `/tmp` (< 120 s) |
 | `depends_on` | web healthy | worker healthy (schema migrated) | – |
 
 Common: fixed project `name: ssl-monitor`, `restart: unless-stopped`, `stop_grace_period: 30s`,
-logging `json-file` with `max-size: 10m`, `max-file: 3`. Images pinned by tag + digest.
-`docker-compose.yml` uses published images; `docker-compose.dev.yml` adds `build:` with local
-image names. Optional `sqlite` tool service in a `profiles: [tools]` section: DB mounted `:ro`,
-`network_mode: none`.
+logging `json-file` with `max-size: 10m`, `max-file: 3`. Base images pinned by tag + digest.
+Until images are published (Phase 8) `docker-compose.yml` builds them locally (`build:`, image
+names `ssl-monitor-<component>:local`); a published-image file and `docker-compose.dev.yml`
+with `build:` come with Phase 8. `sqlite` tool service in `profiles: [tools]`: web image,
+`python -m sqlite3`, DB mounted `:ro`, `network_mode: none`.
 
-`web` and `worker` share UID `10001` because they share the `ipc` volume.
+edge is attached to `frontend` only because Docker cannot publish a port from an internal
+network; HAProxy itself makes no outbound connections. HAProxy (`docker/edge/haproxy.cfg`):
+methods `GET HEAD POST PATCH DELETE` only (`405`), `Content-Length` > 4 KiB → `413`, 200
+requests per 10 s per client (`429`), `X-Forwarded-For` replaced, `Server` header removed,
+web re-resolved through Docker DNS after a recreate; logs to stdout only denied requests and
+errors (`option dontlog-normal`), web logs every request in `access.log`.
+
+`web` and `worker` share UID `10001` because they share the `ipc` volume. Host directories
+mounted into them (`./logs/*`, the secret file) must be readable or writable by UID 10001:
+bind mounts keep host ownership (see §11 and `docs/configuration.md`).
 
 ## 5. Request-file protocol (web → worker)
 
@@ -112,19 +122,65 @@ Worker validation (everything else is rejected and logged):
 - `created_at` not older than `REQUEST_TTL_SECONDS` (default 60) and not in the future;
 - at most `MAX_PENDING_REQUESTS` (default 20) files processed; extra files are deleted and logged.
 
-Results are deleted by web after it serves them, and by the worker after `RESULT_TTL_SECONDS`
-(default 120). Web limits pending requests too and answers `429` when the queue is full.
+- files are opened without following links and must be regular files; the request file is
+  deleted before the action runs (a request that crashes the worker is not retried);
+- `host`, `port`, `connect_ip` of `add_endpoint`/`adhoc_check` pass the policy without DNS
+  (syntax, allowed port, IP literals); DNS is checked on every check (§6);
+- requests are taken oldest first, also between endpoints of a running cycle, so the UI does
+  not wait for a long cycle; an endpoint disabled or deleted meanwhile is skipped.
 
-API flow: `POST /api/...` → `202 {"request_id": ...}` → UI polls `GET /api/requests/<id>` until
-the result arrives or times out.
+Result:
+
+```json
+{"v": 1, "id": "<uuid4>", "action": "add_endpoint", "status": "ok",
+ "finished_at": "2026-12-06T12:00:01Z", "data": {"endpoint_id": 4, "check_id": 17},
+ "error": null}
+```
+
+`status`: `ok`; `exists` (duplicate endpoint, `data.endpoint_id` is the existing one, D26);
+`not_found`; `denied` (target policy, `error` has the reason); `error` (SMTP failure or an
+internal error, safe text); `rejected` (invalid request; written whenever the file name is a
+valid id, so the UI does not wait for its timeout; `action` is then `null`). A new endpoint is
+checked at once (`data.check_id`). The test email goes only to `ALERT_TO`; the UI cannot name
+a recipient. Result files are capped at 4 KiB too: long certificate fields are shortened and
+an ad hoc check returns at most 10 SAN names plus their count.
+
+Results are deleted by web after it serves them, and by the worker after `RESULT_TTL_SECONDS`
+(default 120); `.tmp` files older than `REQUEST_TTL_SECONDS` are removed. Web limits pending
+requests too and answers `429` when the queue is full. Both directories are created by the
+worker with mode 0750 (web and worker run as the same UID 10001).
+
+API (web, step 2f). Reads come from the database; every action writes a request file and
+answers `202 {"request_id"}`; the UI polls `GET /api/requests/<id>` (`202 {"status":
+"pending"}` until the result, then `200` with the result, served once), 30 s timeout (D41).
+
+| Method and path | Action / response |
+|---|---|
+| `GET /api/endpoints` | endpoints with the latest check, alert state, worker status |
+| `POST /api/endpoints` `{host, port?, connect_ip?}` | `add_endpoint` (port 443 by default, empty `connect_ip` = none) |
+| `PATCH /api/endpoints/<id>` `{enabled}` | `update_endpoint` |
+| `DELETE /api/endpoints/<id>` | `delete_endpoint` |
+| `POST /api/endpoints/<id>/check` | `check_endpoint` |
+| `POST /api/check` `{host, port?, connect_ip?}` | `adhoc_check` (API only, D41) |
+| `POST /api/test-email` | `send_test_email` (temporary UI button, D41) |
+| `GET /api/requests/<id>` | result polling |
+| `GET /metrics`, `GET /health` | metrics (§11); `200` or `503` when the DB is not readable |
+
+State-changing requests need `X-Requested-By: ssl-monitor` (`403` otherwise) and a JSON body
+(`415`); bodies over 4 KiB get `413`; a full queue `429`; a missing `ipc` directory `503`.
 
 ## 6. Target policy (SSRF control, worker side)
 
 - `host`: ASCII only (IDN as punycode), lower-cased, RFC 1123 labels, ≤ 253 chars.
 - `port`: integer in `ALLOWED_PORTS` (default `443,8443`).
 - `connect_ip`: optional; must parse as IPv4/IPv6.
-- The worker resolves `host` once (if no `connect_ip`), checks **every** resulting address and
-  connects to the checked address (no second resolution → no DNS rebinding between check and use).
+- On **every** check the worker resolves `host` afresh (if no `connect_ip`), checks **every**
+  resulting address and connects to the checked address (no second resolution inside the same
+  check → no DNS rebinding between check and use). Nothing is pinned between checks, so IP
+  changes in DNS are followed.
+- If **any** resolved address is denied, the whole check is refused (D33). Allowed addresses are
+  tried in DNS order: an unreachable one (refused, timeout) moves on to the next; once TCP is
+  connected, that address decides the result and is stored as `checks.connected_ip` (D34).
 - Always denied: loopback, link-local (incl. `169.254.169.254`), multicast, unspecified,
   reserved, IPv4-mapped/compat forms of denied addresses.
 - Private ranges (RFC 1918, ULA `fc00::/7`, CGNAT `100.64.0.0/10`) are denied by default.
@@ -175,13 +231,16 @@ sent the leaf alone; it is not proof that intermediates are missing from anythin
 ## 8. Data model (target)
 
 SQLite, `PRAGMA foreign_keys=ON`, `busy_timeout` 2000 ms. Versioned migrations in
-`worker/migrations/NNN_name.sql`, table `schema_migrations(version, applied_at)`. Before applying
-migrations the worker writes a backup with the SQLite backup API to `/data/backups/`.
+`worker/migrations/NNN_name.sql` (until `v1.0.0` only `001_initial`, edited in place, D35) (numbered without gaps), table
+`schema_migrations(version, name, checksum, applied_at)`; an applied migration whose file changed
+is refused. Before applying pending migrations to a non-empty DB the worker writes a backup with
+the SQLite backup API to `/data/backups/` and keeps the last 5. Timestamps are UTC text
+`YYYY-MM-DDTHH:MM:SSZ`.
 
 | Table | Purpose |
 |---|---|
 | `endpoints` | `id` (stable PK, never renumbered), `host` (lower-case, no trailing dot), `port`, `connect_ip`, `enabled`, timestamps; unique `(host, port, connect_ip)` |
-| `checks` | one row per check: result, error, expiry, identity fields, `trust_status`, `details_json`; FK → endpoints `ON DELETE CASCADE` |
+| `checks` | one row per check: trigger (`scheduled`/`manual`), `ok` + `error`, `connected_ip` (address actually used), `resolved_ips_json` (all DNS addresses, D39), duration, validity (`not_before_utc`, `not_after_utc`; days left are computed on read, never stored), identity fields, `trust_status`, `details_json`; FK → endpoints `ON DELETE CASCADE` |
 | `certificates` | raw DER per distinct certificate, keyed by SHA-256 fingerprint (downloads, roadmap D25) |
 | `check_certificates` | which certificates a check saw: chain kind (`presented`/`verified`), position; FK cascade from `checks` |
 | `chain_bundles` | PKCS#7 per distinct chain, built by the worker (web has no `cryptography`) |
@@ -196,7 +255,8 @@ The legacy database (legacy-notes §3) is not migrated (roadmap D8): `001_initia
 target schema in an empty DB; a DB with legacy tables (`settings`, `alerts`) is refused.
 
 Journal mode: rollback journal (`DELETE`), not WAL, because a WAL reader needs to create or write
-the `-shm` file, which a `:ro` mount does not allow. Verify with an integration test in Phase 2.
+the `-shm` file, which a `:ro` mount does not allow (verified by a test that reads from a
+read-only directory).
 Write volume is tiny, so WAL gives no benefit here.
 
 ## 9. Alerts (state machine)
@@ -211,10 +271,19 @@ States: `ok` → `expiring(threshold)` → `expired`; `error` after `ALERT_ERROR
 - `expired` is sent once on entering the state, no reminders (roadmap D20).
 - `recovery` is sent when the state returns to `ok`, or when the certificate fingerprint changes
   and the new certificate is `ok` (renewal). State resets then.
-- Alert state is updated in the same transaction as the check; the email is sent after commit
-  and recorded in `alerts_sent`. A failed send is retried on the next cycle (bounded), never
-  duplicated after success.
-- Thresholds from `ALERT_THRESHOLDS_DAYS` (default `30,14,7,1`).
+- `error` is sent once when the failure count reaches the limit; the next successful check
+  returns the state to `ok`/`expiring` (recovery when it lands on `ok`). The UI marks such an
+  endpoint with a warning sign and the last error on hover (D36, step 2f).
+- Alert state (`alert_state`: state, alerted threshold, `expired_alerted`, fingerprint, failure
+  count) is updated in the same transaction as the check, and a new alert is queued there with
+  its rendered subject and body (`alerts_sent`, status `pending`). Emails are sent after
+  commit, at the end of every cycle and every 5 minutes. A failed send stays `pending` and is
+  retried, at most 5 attempts, then `failed`; with SMTP not configured it is `failed` at once.
+  A `sent` alert is never sent again.
+- Manual checks evaluate alerts too. Disabled endpoints are not scanned and never alert (D38);
+  a manual check of a disabled endpoint stores the result only.
+- Emails are plain text in English (D37). Thresholds from `ALERT_THRESHOLDS_DAYS` (default
+  `30,14,7,1`).
 
 ## 10. Secrets and configuration
 

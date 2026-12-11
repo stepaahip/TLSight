@@ -37,6 +37,21 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D23 (2026-12-08) | The owner will monitor hosts in `10.29.0.0/16` and `10.30.0.0/16` (both full `/16`, confirmed). Opt-in by CIDR list `ALLOWED_PRIVATE_NETWORKS` (not an all-or-nothing switch); project Compose networks pinned to subnets outside the allowed list | Internal certificates without opening every private range; Docker's default pools (`172.17.0.0/12`) overlap these ranges |
 | D25 (2026-12-08) | Every endpoint has its own page (host in the table is a link): leaf details, issuing CA, presented and verified chain, trust status, history. Each certificate and the whole chain downloadable as PEM, DER (`.cer`), PEM bundle (`fullchain.pem`), PKCS#7 (`.p7b`) and a ZIP with all of them | Owner request; replaces the details panel planned for Phase 5 |
 | D26 (2026-12-08) | Table: no duplicates (same host + port + connect IP; host case-insensitive, trailing dot ignored; another connect IP is allowed), search, sorting by host, port, connect IP, days left | Owner feedback; UNIQUE constraint in the new schema |
+| D27 (2026-12-08) | `CHECK_INTERVAL_SECONDS` default `43200` (every 12 hours) | Expiry changes on a scale of days; manual Run covers urgent checks |
+| D28 (2026-12-08) | Phase 2 steps 2a–2g merge into the integration branch `feature/phase2-split`; it merges to `main` once, after 2g and the owner's check on the real host | Steps 2a–2f change nothing visible; one real-host check at the switch |
+| D30 (2026-12-08) | Backups before migrations in `<db dir>/backups/` (`/data/backups/`), last 5 kept | Owner decision |
+| D31 (2026-12-08) | Each check stores the IP address actually connected to (`checks.connected_ip`) | IPs change with DNS; history shows which server answered |
+| D32 (2026-12-08) | Days left are computed on read from `not_after_utc`, never stored | A stored value goes stale |
+| D33 (2026-12-09) | If any address a host resolves to is denied, the whole check is refused (`target denied: <host> resolves to <ip>, which is <reason>`) | A forbidden address hidden among allowed ones is never reached |
+| D34 (2026-12-09) | Allowed addresses are tried in DNS order; an unreachable address moves on to the next; the address that answered is stored (`connected_ip`) | Hosts with several A/AAAA records, IPv6 without connectivity |
+| D35 (2026-12-09) | Until `v1.0.0` the whole schema lives in `001_initial.sql`, edited in place; after a schema change the dev DB is deleted (`docker compose down -v`; the worker refuses a changed migration). From `v1.0.0`: normal migrations `002+`, backup before each | No production data before v1.0; migrations protect alert state and history afterwards. Exception recorded in CLAUDE.md |
+| D36 (2026-12-09) | Error alert by email after `ALERT_ERROR_AFTER_FAILURES` (3) consecutive failed checks; in the UI a yellow warning triangle in the row when the last check failed, the reason on hover | Unreadable certificates must not go unnoticed |
+| D37 (2026-12-09) | Alert emails in English | Owner preference |
+| D38 (2026-12-09) | Enable/disable per endpoint: an On/Off button pair in each row, the current state shown as the active button; new endpoints are enabled; a disabled endpoint stays listed with the whole row greyed out, is not checked on schedule, sends no alerts, and its Run button is inactive | Owner request |
+| D39 (2026-12-10) | Each check stores every address the host resolved to (`checks.resolved_ips_json`). UI Connect IP column: a manual `connect_ip` as plain text; otherwise the resolved addresses of the last check in small grey text, the one connected to in bold, the first 3 shown and `+N` with the full list on hover; `—` when DNS failed or the host is an IP | Owner request: see which servers answer behind a name |
+| D40 (2026-12-10) | Own small stylesheet instead of Bootstrap (no vendored framework, no CDN) | Owner decision: no third-party UI code; CSP `default-src 'self'` |
+| D41 (2026-12-10) | New web UI: native `title` tooltips (no JS library); temporary "Send test email" button in the header (removed later); ad hoc check stays API only (endpoint page in Phase 5); a row shows "working…" until the worker answers, 30 s timeout → "worker did not answer"; table auto-refresh every 60 s; delete asks for confirmation | Owner decisions for step 2f |
+| D29 (2026-12-08) | Basic target policy moves from Phase 4 into Phase 2 step 2c: ports `ALLOWED_PORTS` (443, 8443), loopback/link-local/multicast/reserved always denied, private ranges denied except `ALLOWED_PRIVATE_NETWORKS` (D23). DNS is resolved fresh on **every** check; the worker connects to the address it has just validated (no second lookup), so DNS changes are followed | Without it the worker would be an open SSRF proxy once it is the only component with network |
 | D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
 ## Open proposals
@@ -103,16 +118,19 @@ the real host. **All verified except the local cleanup item.**
 - [x] First unit tests: X.509 parsing (`src/ssl_monitor/worker/x509.py`) on certificates
       generated in fixtures (RSA, EC issued by a CA, Ed25519, expired, self-signed, no SAN,
       bad input) — no internet. Verified: 13 tests pass, coverage of the module 87 %.
-- [~] `.github/workflows/ci.yml`: `permissions: contents: read`; ruff → pytest with coverage
+- [x] `.github/workflows/ci.yml`: `permissions: contents: read`; ruff → pytest with coverage
       (job summary) → gitleaks → `trivy config` → Trivy image scan from `docker save` tarball
       (SARIF artifact + table in the summary); `concurrency` cancel; triggers: push on `main`,
       `pull_request`, weekly `schedule`, `workflow_call`. Actions pinned by SHA with version
       comments; Trivy and gitleaks images by digest; `.trivyignore` DS-0002 (root, legacy
       Dockerfile) until 2027-03-31. Verified locally: actionlint clean, every step's command
-      run locally and green (image: 0 HIGH/CRITICAL). Pending: first run on GitHub.
-- [~] `.github/dependabot.yml`: weekly pip, docker, docker-compose, github-actions; minor+patch
-      grouped; majors separate; Python held at 3.14. Pending: first Dependabot run on GitHub.
-- [~] gitleaks job in CI (full history). Verified locally: no leaks. Pending: GitHub run.
+      run locally and green (image: 0 HIGH/CRITICAL). Verified on GitHub: CI run #2 on `main`
+      (merge `f686e8c`, 2026-12-07) green (owner's Actions screenshot, 2026-12-09).
+- [x] `.github/dependabot.yml`: weekly pip, docker, docker-compose, github-actions; minor+patch
+      grouped; majors separate; Python held at 3.14. Verified on GitHub: update jobs for all
+      four ecosystems succeed (2026-12-07 and 2026-12-08). Whether they open PRs is seen when
+      an update is available.
+- [x] gitleaks job in CI (full history). Verified locally and in CI run #2 on GitHub: no leaks.
 - [x] GitHub plan: Free, private repo → no rulesets/branch protection, no Code scanning (D22);
       exception in CLAUDE.md; SARIF as an artifact, Trivy table in the job summary.
 - [x] `docs/development.md`.
@@ -122,60 +140,163 @@ Done when: CI green on `main`; Dependabot opens PRs; failing lint/test/scan bloc
 
 ## Phase 2 — Privilege split: worker as the only writer
 
-- [ ] Package layout `src/ssl_monitor/{common,web,worker}`.
-- [ ] Migration runner + `schema_migrations`; backup (SQLite backup API) before applying
-      pending migrations to a non-empty DB.
-- [ ] `001_initial` (D8): target schema from architecture §8 — `endpoints` with
-      `UNIQUE(host, port, connect_ip)` (D26; `connect_ip` NULL handled with an expression
-      index), `checks` with `ON DELETE CASCADE`, `alert_state`, `alerts_sent`, `worker_status`; journal mode `DELETE`.
-      No legacy tables (`settings`, `alerts`) and no legacy import; a DB that contains legacy
-      tables is refused with a clear error.
-- [ ] Migration tests: empty DB → latest; re-run is a no-op; a second test migration applies
-      on top of data without loss.
-- [ ] Port the legacy alert logic into the worker with D16 thresholds and D20 expired rule;
-      the full state machine follows in Phase 6. Manual checks also evaluate alerts.
-- [ ] Worker loop (no APScheduler): request processing every second, scheduled checks every
-      `CHECK_INTERVAL_SECONDS`, SIGTERM → finish current check and exit, heartbeat file + DB row.
-- [ ] Request-file protocol (architecture §5) with strict validation, TTL, queue limits, atomic
-      writes; unit tests for every rejection case.
-- [ ] UI keeps D24 and D26 (friendly errors, version, UTC timestamp format, back-to-top,
-      duplicate message with the existing row highlighted, search, sorting).
-- [ ] `add_endpoint` request: duplicate → result `exists` with the existing id (worker side,
-      the constraint is authoritative).
-- [ ] Web: DB opened `file:/data/app.db?mode=ro`; add/delete/enable/run/ad hoc check/test email
-      become requests; `202` + polling; UI shows pending state.
-- [ ] Integration test: web reads while worker writes; read-only mount works with `DELETE`
-      journal mode (`SQLITE_BUSY` handled).
-- [ ] SMTP password from secret file (D9), SMTP settings from env, nothing in the DB; remove
-      Fernet and `FERNET_KEY`.
-- [ ] Rename `SCHED_INTERVAL_SECONDS` → `CHECK_INTERVAL_SECONDS` (no compatibility: no
-      deployments to keep); drop the unused `ENABLE_SCHEDULER`.
-- [ ] Hard delete via cascade; test that no dependent rows remain.
-- [ ] `docs/configuration.md`, `.env.example`.
+Steps (D28), each with tests, merged into `feature/phase2-split`:
+2a `common` (config, DB connections, logging, version) · 2b migrations + `001_initial` ·
+2c checker + basic target policy (D29) · 2d worker loop, alerts, mailer · 2e request-file
+protocol · 2f new web · 2g Compose switch, remove `app/`, real-host check.
+
+- [x] 2a: `src/ssl_monitor/common`: `config` (all variables validated at startup, every error
+      reported at once, startup WARNINGs for less safe options), `db` (`connect_ro` with
+      `mode=ro` + `query_only`, `connect_rw` with foreign keys, one transaction, always closed),
+      `logs` (rotated file `0640` + stdout, same format, UTC, fail fast on a missing/read-only
+      directory, secret masking filter), `masking`, `version` (build info, first log line);
+      `docs/configuration.md`. Verified: 78 tests, coverage of `common` 94–100 %.
+- [x] 2b: migration runner (`worker/migrate.py`) + `schema_migrations` (version, name,
+      SHA-256, time); numbering without gaps; a changed applied migration, a DB newer than the
+      code, a legacy or unknown DB are refused; each migration in one transaction with
+      `foreign_key_check`; backup with the SQLite backup API to `<db dir>/backups/` before
+      pending migrations on a non-empty DB, last 5 kept (D30).
+- [x] `001_initial` (D8): `endpoints` (stable `AUTOINCREMENT` ids, lower-case host, port and
+      empty-value checks, unique `(host, port, ifnull(connect_ip, ''))`, D26), `checks`
+      (`ON DELETE CASCADE`, `connected_ip` D31, no stored days left D32, `ok`/`error`
+      consistency), `alert_state`, `alerts_sent`, `worker_status`; journal mode `DELETE`.
+- [x] Migration tests: empty DB → latest; re-run is a no-op; a second migration applies on
+      top of data without loss and makes a backup; rollback on failure; refusals; WAL → DELETE;
+      read-only directory readable with `mode=ro` (no `-wal`/`-shm`); schema constraints and
+      cascades. Verified: 106 tests pass, `migrate.py` coverage 96 %.
+- [x] 2c: `worker/targets.py` (D29, D33): host normalization (lower-case, IDN → punycode, RFC
+      1123 labels, IP literals), `ALLOWED_PORTS`, one DNS lookup per check, every address
+      checked (loopback, link-local, multicast, unspecified, reserved, IPv4 embedded in IPv6
+      incl. NAT64 always denied; non-global denied unless in `ALLOWED_PRIVATE_NETWORKS`).
+      `worker/checker.py` (D34): connects only to validated addresses in DNS order, separate
+      connect/handshake timeouts, CERT_NONE read-only handshake with SNI (none for IP
+      literals), leaf parsed by `x509.py`, short error texts, result with `connected_ip` and
+      duration; policy and DNS failures are results, not exceptions. Verified: tests with a
+      local TLS server (valid, expired, self-signed, SNI, refused, handshake timeout, non-TLS,
+      next-address fallback) and a fake resolver; 168 tests pass, coverage 95–97 %.
+- [x] 2d: `worker/alerts.py`: state machine per architecture §9 (D16 crossing thresholds,
+      D20 one `expired` email, `error` after `ALERT_ERROR_AFTER_FAILURES`, recovery, reset on
+      renewal), English plain-text emails (D37). `worker/mailer.py`: `starttls`/`ssl`/`none`,
+      verified server certificate, password read from the secret file only when a user is set,
+      safe error texts. `worker/store.py` + `worker/service.py`: check, state and queued alert
+      in one transaction; sending after commit with up to 5 attempts; disabled endpoints never
+      alert (D38); a manual check evaluates alerts. `worker/main.py` (no APScheduler):
+      1-second tick, cycle on startup (`RUN_ON_STARTUP`) and every `CHECK_INTERVAL_SECONDS`
+      (D27), alert retry every 5 min, heartbeat file + DB row every 30 s, SIGTERM/SIGINT stop
+      between endpoints, exit codes 2 (config) / 1 (logs, migration). Verified: 213 tests pass
+      (every alert transition, local SMTP server with STARTTLS/SSL/auth failures, worker on a
+      temp DB with a fake checker, loop with a fake clock, `main()` failures), coverage
+      `service`/`store` 100 %, `alerts` 99 %, `main` 88 %; smoke run of
+      `python -m ssl_monitor.worker` in `python:3.14-slim`: migration applied, cycle finished,
+      SIGTERM → exit 0, `worker.log` mode 0640.
+- [x] 2e: request-file protocol (architecture §5). `common/ipc.py` (shared by web and worker,
+      no network code): atomic writes (`O_EXCL`, fsync, rename, mode 0640), reads without
+      following links and only regular files ≤ 4 KiB, strict shape validation (UUID4 id equal
+      to the file name, action allow list, no unknown or duplicate keys, ints not bools, real
+      bools, TTL and future skew 5 s), `submit` with the queue limit, `take_result` that never
+      builds a path from an invalid id. `worker/requests.py`: oldest first, at most
+      `MAX_PENDING_REQUESTS` per pass (extra → `rejected`), request deleted before it runs,
+      target policy without DNS on add (`targets.validate_static`), results
+      `ok/exists/not_found/denied/error/rejected` with safe texts, stale results and `.tmp`
+      removed. Requests are also handled between endpoints of a cycle; an endpoint disabled or
+      deleted meanwhile is skipped before connecting. A new endpoint is checked at once; the
+      test email goes only to `ALERT_TO` (owner decisions, 2026-12-09). Verified: 298 tests
+      pass (every rejection case, symlink/FIFO/oversized files, queue limit, each action on a
+      temp DB), coverage `ipc` 98 %, `requests` 96 %; smoke run of the worker process with
+      requests submitted from a second process (not_found, denied port and private
+      `connect_ip`, SMTP not configured, bad file name dropped), SIGTERM → exit 0.
+- [x] 2f: new web `src/ssl_monitor/web` (D40, D41): app factory, `wsgi:app` for Gunicorn,
+      `queries.py` (read-only, latest check per endpoint, days left computed on read, D32),
+      `metrics.py` (text exposition without `prometheus_client`, unknown values absent,
+      disabled endpoints not exported). UI keeps D24 and D26 (friendly errors, version, UTC
+      timestamp format, back-to-top, duplicate message with the existing row highlighted,
+      search, sorting); adds D36 (yellow ⚠ with the reason on hover), D38 (On/Off pair, grey
+      row, Run inactive), D39 (resolved addresses, the connected one bold, first 3 + `+N`),
+      temporary "Send test email". Own stylesheet, scripts only from `/static`, DOM built with
+      `textContent`. Security: `TRUSTED_HOSTS`, `X-Requested-By: ssl-monitor` on POST/PATCH/
+      DELETE, JSON only, body ≤ 4 KiB, CSP `default-src 'none'` + `'self'` scripts/styles, no
+      inline code, security headers, `no-store` on API. Verified: 331 tests pass (API, request
+      files per action, header/host/body refusals, 429, 503, polling, metrics, import isolation
+      by AST and in a fresh interpreter, end-to-end web → worker → web), coverage web 97–100 %;
+      worker + Gunicorn (`workers=1`, gthread) in `python:3.14-slim` with seeded data: headless
+      Chrome screenshot (all row states), no console errors or CSP violations, every action
+      over HTTP (denied, exists, on/off, delete, not_found, SMTP not configured), 403 without
+      the header, 400 for a foreign Host. The owner's browser check is part of 2g.
+
+- [x] `add_endpoint` request: duplicate → result `exists` with the existing id (worker side,
+      unique index authoritative). Verified: test with case and trailing-dot variants.
+- [x] Web: DB opened with `mode=ro` (`common.db.connect_ro`); add/delete/enable/run/ad hoc
+      check/test email become requests; `202` + polling; UI shows "working…" per row with a
+      30 s timeout (D41). Verified: tests and the HTTP run above.
+
+- [x] Integration test: web reads while worker writes (end-to-end test on one DB);
+      read-only bind mount with `DELETE` journal mode: tested on a read-only directory (2b)
+      and on the real `:ro` volume (2g, real host). A locked DB answers `503`, not a crash.
+
+- [x] SMTP password from secret file (D9), SMTP settings from env, nothing in the DB; Fernet,
+      `FERNET_KEY` and the legacy `app/` removed (2g). An empty password file with `SMTP_USER`
+      set fails before connecting. Verified: mailer tests; stack run with the secret mounted.
+- [x] `SCHED_INTERVAL_SECONDS` → `CHECK_INTERVAL_SECONDS`, `ENABLE_SCHEDULER` dropped (no
+      compatibility). Verified: `.env.example`, `docs/configuration.md`, Compose.
+- [x] Hard delete via cascade; test that no dependent rows remain (`checks`, `alert_state`,
+      `alerts_sent`). Verified: `test_delete_cascades`.
+- [x] `docs/configuration.md` (variables, Compose-only values, host preparation for UID 10001)
+      and `.env.example` rewritten for the new layout (2g).
+- [x] 2g: switch. Done: `docker/web.Dockerfile`, `docker/worker.Dockerfile`, `docker/edge/`
+      (HAProxy 3.4 LTS), `docker-compose.yml` per architecture §4, web `access.log` written by
+      the app, heartbeat kept during long cycles, legacy `app/`, root `Dockerfile`, legacy
+      tests and `prometheus-client` removed, CI builds and scans the three images. Verified
+      locally (2026-12-11, project `ssl-monitor-test`, port 18081, scratch log directories
+      owned by 10001): all three containers healthy; web cannot reach the internet or the
+      worker network, cannot write the DB or its root filesystem; all containers non-root,
+      read-only, `cap_drop ALL`, `no-new-privileges`; only edge publishes, on 127.0.0.1; web
+      image has no worker code; through edge: add (TEST-NET address, allowed only for the
+      test), denied port, test email error, 405/403/400/413, CSP, `Server` removed; data kept
+      after `--force-recreate`; log files 0640 owned by 10001 with the host group; sqlite tool
+      read-only; headless Chrome through edge without console errors; Trivy config clean and
+      0 fixable HIGH/CRITICAL in all three images; 318 tests pass. Real host (2026-12-11,
+      owner + checks above): legacy stack, volume and logs removed; 11 hosts added; delete and
+      re-add, duplicate message, On/Off, Run, Delete, search, sort, Connect IP display, ⚠ for
+      an unresolvable host; test email received; error alert sent after 3 failures (D36);
+      hosts kept across worker restarts. Follow-up: messages close by themselves, subject and
+      issuer wrap after commas (headless Chrome check). Released as `v0.2.0`.
 
 Done when: all legacy features work through the new path; web has no code path that writes the
 DB; endpoints added on the real host survive `docker compose up -d --force-recreate`.
 
 ## Phase 3 — Containers and network isolation
 
-- [ ] `docker/web.Dockerfile`, `docker/worker.Dockerfile`: `python:3.14-slim` by tag + digest,
-      non-root UID 10001, `pip uninstall pip` after install, health checks, OCI labels,
-      `APP_VERSION`/`GIT_COMMIT`/`BUILD_DATE` build args last.
-- [ ] `docker/edge/`: HAProxy (official Alpine, digest pinned), `apk upgrade --no-cache`,
-      `haproxy -c` at build; timeouts, security headers, body size limit (D10).
-- [ ] Compose per architecture §4: networks `frontend`, `app` (internal), `egress`; volumes
+Images, edge, Compose and logging were done in step 2g (owner decision 2026-12-11: edge
+together with the switch, otherwise web would need a non-internal network).
+
+- [x] `docker/web.Dockerfile`, `docker/worker.Dockerfile`: `python:3.14-slim` by tag + digest,
+      OS updates, non-root UID 10001, hash-checked install, `pip uninstall pip`, only the
+      component's own package, byte-code at build, health checks, OCI labels, `GIT_COMMIT`/
+      `BUILD_DATE` build args last. Verified: build, Trivy config clean (2g).
+- [x] `docker/edge/`: HAProxy 3.4 LTS (official Alpine, digest pinned), `apk upgrade
+      --no-cache`, image user, timeouts, method allow list, body size limit (D10), rate limit,
+      `Server` header removed; security headers are set by web. Verified: `haproxy -c`, stack
+      run (2g).
+- [x] Compose per architecture §4: networks `frontend`, `app` (internal), `egress`; volumes
       `data`, `ipc`; secret `smtp_password`; `read_only`, `tmpfs`, `cap_drop`,
       `no-new-privileges`, health checks, `depends_on: service_healthy`, log rotation, fixed
-      project name; `docker-compose.dev.yml` with `build:`; `tools` profile with sqlite CLI.
-- [ ] Logging per D15 / architecture §11: file + stdout handlers, rotation settings from env,
-      file handlers opened only in the single Gunicorn worker process; Gunicorn `workers=1`,
-      `gthread`, 8 threads.
-- [ ] Verify on a real host: files appear in `./logs/web` and `./logs/worker` owned by 10001,
+      project name; `tools` profile with the sqlite CLI. `docker-compose.dev.yml` with
+      `build:` moves to Phase 8 (published images); until then the main file builds.
+- [x] Logging per D15 / architecture §11: file + stdout, rotation settings from env, file
+      handlers opened only in the single Gunicorn worker; `access.log` written by the app;
+      Gunicorn `workers=1`, `gthread`, 8 threads, logs to stdout only. Verified: stack run (2g).
+- [x] Verify on a real host: files appear in `./logs/web` and `./logs/worker` owned by 10001,
       rotation works (lower `LOG_MAX_BYTES` for the test), web cannot write to the worker's
-      log directory, `docker compose logs` still shows the same lines.
-- [ ] Checks on a real host: web container cannot reach the internet
+      log directory, `docker compose logs` still shows the same lines. Verified 2026-12-11:
+      files 0640 `10001:<host group>`; rotation in a throwaway project with
+      `LOG_MAX_BYTES=65536` (`access.log.1` at 65 452 bytes); web has no `/logs/worker` and a
+      read-only root; last 20 access lines identical in `docker compose logs` and the file.
+- [x] Checks on a real host: web container cannot reach the internet
       (`docker compose exec web python -c "import socket; socket.create_connection(('1.1.1.1',443),3)"` fails);
       DB is read-only in web; worker has no published port; repeat the 50-refresh test.
+      Verified 2026-12-11: `Network is unreachable`; write over `mode=rw` refused ("readonly
+      database"); worker publishes no ports; 50 × (`/` + `/api/endpoints`) through edge, all
+      `200`.
 
 Done when: `trivy config` clean (or exceptions with reason + expiry); isolation checks pass.
 
@@ -185,7 +306,8 @@ Done when: `trivy config` clean (or exceptions with reason + expiry); isolation 
 - [ ] `X-Requested-By` header required on POST/DELETE; `403` otherwise.
 - [ ] Compose networks with fixed subnets outside `ALLOWED_PRIVATE_NETWORKS` (D23, Phase 3
       Compose); the worker refuses to start if they overlap.
-- [ ] Target policy in the worker (architecture §6), D11, D12 and D23; same checks repeated in web for fast
+- [ ] Target policy in the worker (architecture §6), D11, D12 and D23 — the worker side is built
+      in Phase 2 step 2c (D29); here: same checks repeated in web for fast
       feedback (worker stays authoritative); tests for denied ranges, mapped IPv6, DNS returning
       a private address, bad hostnames, ports.
 - [ ] A stored endpoint that violates the policy at check time is recorded as a failed check

@@ -39,7 +39,6 @@ filterwarnings = ["error"]
 
 [tool.coverage.run]
 branch = true
-# Legacy app/ is not measured: it is replaced in Phase 2 (docs/legacy-notes.md).
 source = ["ssl_monitor"]
 
 [tool.coverage.report]

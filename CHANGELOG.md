@@ -6,8 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Security
 
+- New layout (step 2g): edge (HAProxy) is the only published port (`127.0.0.1`); web has a
+  read-only database, no secrets and no internet access (internal network); the worker is the
+  only database writer and network user. All containers run as non-root with a read-only
+  root filesystem, no capabilities and `no-new-privileges`.
+- The SMTP password is a Docker secret file; it is no longer stored in the database, and
+  `FERNET_KEY` is gone.
+- Every check is limited by the target policy (allowed ports, no loopback or private
+  addresses unless allowed), state-changing requests need the `X-Requested-By` header, strict
+  Content Security Policy.
 - Web UI is published on `127.0.0.1` only (was all interfaces, without authentication).
 - SMTP settings, SMTP password and `FERNET_KEY` are no longer passed to the web container.
 - `.gitignore` and `.dockerignore` added: `.env`, secrets, databases and logs are no longer
@@ -28,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the new id.
 - UI: search (host, IP, subject, issuer, error), sorting by host, port, connect IP and days
   left (kept across reloads), table headers on one line, larger "Back to top" button (about 2x).
+- UI: the message above the table closes by itself (successes after 5 s, errors after 15 s;
+  the close button stays). Subject and issuer wrap after each comma, so long distinguished
+  names no longer force horizontal scrolling.
 
 ### Fixed
 
@@ -40,6 +54,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `ssl_monitor.common` (Phase 2 step 2a, not used by the running app yet): validated
+  configuration, read-only and read-write SQLite connections, logging to a rotated file and
+  stdout with secret masking, build info. `docs/configuration.md`.
+- Schema migrations for the new worker (step 2b): runner with checksums and backups (last 5),
+  `001_initial` with the target schema (unique endpoints, cascades, `DELETE` journal mode).
+- Worker checker and target policy (step 2c, not used by the running app yet): one DNS
+  lookup per check, every address validated, private networks only via
+  `ALLOWED_PRIVATE_NETWORKS`, addresses tried in DNS order, readable error texts.
+- Worker loop, alerts and mailer (step 2d, not used by the running app yet): alert state
+  machine (thresholds 30/14/7/1, one `expired` email, error after 3 failed checks, recovery,
+  reset on renewal), English plain-text emails, SMTP password from a secret file, bounded
+  retries; scheduled cycle every 12 hours (`CHECK_INTERVAL_SECONDS`), heartbeat, graceful
+  stop. Run with `python -m ssl_monitor.worker`.
+- Request files between web and worker (step 2e, not used by the running app yet):
+  add, enable/disable, delete, check, ad hoc check and test email requests with strict
+  validation; a new endpoint is checked at once; requests are answered during a running
+  cycle.
+- New web (step 2f, not served yet; the switch is step 2g): read-only database, actions sent to
+  the worker with progress per row, On/Off per endpoint (disabled rows greyed out), warning
+  sign with the error on hover, resolved IP addresses with the one used in bold, temporary
+  "Send test email" button, own stylesheet (no Bootstrap, no CDN), strict Content Security
+  Policy, `/metrics` without `prometheus_client`. Each check stores all addresses DNS
+  returned.
+- Containers (step 2g): `docker/web.Dockerfile`, `docker/worker.Dockerfile`, `docker/edge/`
+  (HAProxy 3.4), new `docker-compose.yml` with `data` and `ipc` volumes, log directories per
+  component, read-only SQL shell (`--profile tools`). Web writes `access.log`.
+- `scripts/dev.sh`: lint and tests in a throwaway Python 3.14 container.
 - Tooling: `pyproject.toml` (ruff with bandit rules, pytest, coverage),
   `requirements/{web,worker,dev}.in` with hashed lock files.
 - `ssl_monitor.worker.x509`: DER leaf parser (subject, issuer, serial, validity, SAN DNS/IP,
@@ -53,6 +94,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Legacy v0.1.x application (`app/`), its root `Dockerfile` and tests; the scheduler container;
+  `prometheus-client`; Fernet encryption and `FERNET_KEY`; `SCHED_INTERVAL_SECONDS`,
+  `SMTP_STARTTLS`, `SMTP_PASSWORD` and `ENABLE_SCHEDULER` variables. The legacy database is
+  not migrated: endpoints are added again (roadmap D8).
 - APScheduler (never used), duplicate `prometheus_client` requirement, `requirements.txt`.
 - Unused `ssl_cert_check_errors_total` metric (registered, never set).
 - Old Ukrainian README; its verified facts moved to `docs/legacy-notes.md`.
@@ -62,5 +107,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Legacy baseline before the restructuring: Flask web + scheduler container, SQLite, TLS expiry
 checks, email alerts, Prometheus metrics. See `docs/legacy-notes.md`.
 
-[Unreleased]: https://github.com/stepaahip/ssl-expiry-monitor/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/stepaahip/ssl-expiry-monitor/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/stepaahip/ssl-expiry-monitor/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/stepaahip/ssl-expiry-monitor/releases/tag/v0.1.0

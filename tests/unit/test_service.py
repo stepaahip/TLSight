@@ -1,0 +1,207 @@
+"""Worker service on a real SQLite DB with a fake checker and a fake mail sender."""
+
+from dataclasses import replace
+from datetime import timedelta
+
+import pytest
+
+from ssl_monitor.common.clock import utc_now
+from ssl_monitor.common.config import SmtpConfig, WorkerConfig
+from ssl_monitor.common.db import connect_ro, connect_rw
+from ssl_monitor.worker import store
+from ssl_monitor.worker.checker import CheckResult
+from ssl_monitor.worker.mailer import MailError
+from ssl_monitor.worker.migrate import migrate
+from ssl_monitor.worker.service import MAX_SEND_ATTEMPTS, Worker
+from ssl_monitor.worker.x509 import parse_leaf
+from tests.conftest import make_cert
+
+SMTP = SmtpConfig(host="smtp.test", mail_from="m@example.test", alert_to=("a@example.test",))
+
+
+class FakeChecker:
+    def __init__(self):
+        self.days = 90
+        self.fail = False
+        self.calls = []
+        self._leaves = {}
+
+    def __call__(self, host, port, connect_ip, policy, timeouts):
+        self.calls.append(host)
+        if self.fail:
+            return CheckResult(False, "Connection timed out", "192.0.2.1", 5, None, ("192.0.2.1",))
+        # Same certificate for the same (host, days): a real host serves a stable cert.
+        key = (host, self.days)
+        if key not in self._leaves:
+            now = utc_now()
+            self._leaves[key] = parse_leaf(
+                make_cert(
+                    cn=host,
+                    not_before=now - timedelta(days=1),
+                    not_after=now + timedelta(days=self.days, hours=1),
+                )
+            )
+        leaf = self._leaves[key]
+        return CheckResult(True, None, "192.0.2.1", 7, leaf, ("192.0.2.1", "2001:db8::1"))
+
+
+class FakeSender:
+    def __init__(self):
+        self.sent = []
+        self.error = None
+
+    def __call__(self, smtp, subject, body):
+        if self.error:
+            raise MailError(self.error)
+        self.sent.append(subject)
+
+
+@pytest.fixture
+def db(tmp_path):
+    path = str(tmp_path / "app.db")
+    migrate(path)
+    return path
+
+
+def add(db, host, enabled=True):
+    with connect_rw(db) as conn:
+        cur = conn.execute(
+            "INSERT INTO endpoints (host, port, enabled, created_at, updated_at)"
+            " VALUES (?, 443, ?, 'x', 'x')",
+            (host, int(enabled)),
+        )
+        return cur.lastrowid
+
+
+@pytest.fixture
+def worker(db):
+    w = Worker(WorkerConfig(db_path=db, smtp=SMTP), check=FakeChecker(), send=FakeSender())
+    with connect_rw(db) as conn:
+        store.record_start(conn, "2026-12-09T00:00:00Z", "0.2.0-dev", None)
+    return w
+
+
+def rows(db, sql):
+    with connect_ro(db) as conn:
+        return [tuple(r) for r in conn.execute(sql).fetchall()]
+
+
+def test_cycle_checks_only_enabled_endpoints(db, worker):
+    add(db, "a.test")
+    add(db, "b.test", enabled=False)
+
+    assert worker.run_cycle() == 1
+    assert worker.check.calls == ["a.test"]
+    [(ok, ip, resolved, not_after, trigger)] = rows(
+        db, "SELECT ok, connected_ip, resolved_ips_json, not_after_utc, trigger FROM checks"
+    )
+    assert (ok, ip, trigger) == (1, "192.0.2.1", "scheduled")
+    assert resolved == '["192.0.2.1", "2001:db8::1"]'
+    assert not_after.endswith("Z")
+    [(finished, checked)] = rows(
+        db, "SELECT last_cycle_finished_at, last_cycle_checked FROM worker_status"
+    )
+    assert finished is not None
+    assert checked == 1
+
+
+def test_expiring_alert_is_sent_once(db, worker):
+    add(db, "a.test")
+    worker.check.days = 10
+
+    worker.run_cycle()
+    worker.run_cycle()
+
+    assert worker.send.sent == ["[SSL] Expiring in 10 days: a.test:443"]
+    assert rows(db, "SELECT kind, threshold_days, status, attempts FROM alerts_sent") == [
+        ("expiring", 14, "sent", 1)
+    ]
+
+
+def test_failed_send_is_retried_then_given_up(db, worker):
+    add(db, "a.test")
+    worker.check.days = 10
+    worker.send.error = "SMTP connection failed: Connection refused"
+
+    worker.run_cycle()
+    for _ in range(MAX_SEND_ATTEMPTS):
+        worker.deliver_alerts()
+
+    [(status, attempts, error)] = rows(db, "SELECT status, attempts, last_error FROM alerts_sent")
+    assert (status, attempts) == ("failed", MAX_SEND_ATTEMPTS)
+    assert error == "SMTP connection failed: Connection refused"
+
+
+def test_retry_succeeds_without_duplicate(db, worker):
+    add(db, "a.test")
+    worker.check.days = 10
+    worker.send.error = "SMTP error 451"
+    worker.run_cycle()
+
+    worker.send.error = None
+    worker.deliver_alerts()
+    worker.deliver_alerts()
+
+    assert worker.send.sent == ["[SSL] Expiring in 10 days: a.test:443"]
+    assert rows(db, "SELECT status, attempts FROM alerts_sent") == [("sent", 2)]
+
+
+def test_smtp_not_configured_fails_without_retry(db, worker):
+    worker.config = replace(worker.config, smtp=SmtpConfig())
+    worker.send = FakeSender()
+    worker.send.error = "SMTP is not configured"
+    add(db, "a.test")
+    worker.check.days = 10
+
+    worker.run_cycle()
+
+    assert rows(db, "SELECT status, attempts FROM alerts_sent") == [("failed", 1)]
+
+
+def test_error_alert_after_three_failed_cycles(db, worker):
+    add(db, "a.test")
+    worker.check.fail = True
+
+    for _ in range(4):
+        worker.run_cycle()
+
+    assert worker.send.sent == ["[SSL] Check failing: a.test:443"]
+    [(state, failures)] = rows(db, "SELECT state, consecutive_failures FROM alert_state")
+    assert (state, failures) == ("error", 4)
+    assert rows(db, "SELECT count(*) FROM checks WHERE ok = 0") == [(4,)]
+
+
+def test_disabled_endpoint_manual_check_stores_but_does_not_alert(db, worker):
+    endpoint_id = add(db, "a.test", enabled=False)
+    worker.check.days = 3
+    with connect_ro(db) as conn:
+        endpoint = store.get_endpoint(conn, endpoint_id)
+
+    worker.check_endpoint(endpoint, "manual")
+    worker.deliver_alerts()
+
+    assert rows(db, "SELECT trigger FROM checks") == [("manual",)]
+    assert rows(db, "SELECT count(*) FROM alerts_sent") == [(0,)]
+    assert worker.send.sent == []
+
+
+def test_endpoint_deleted_during_check_is_skipped(db, worker):
+    endpoint_id = add(db, "a.test")
+    with connect_ro(db) as conn:
+        endpoint = store.get_endpoint(conn, endpoint_id)
+    with connect_rw(db) as conn:
+        conn.execute("DELETE FROM endpoints WHERE id = ?", (endpoint_id,))
+
+    assert worker.check_endpoint(endpoint, "manual") is None
+    assert rows(db, "SELECT count(*) FROM checks") == [(0,)]
+
+
+def test_stop_between_endpoints(db, worker):
+    import threading
+
+    add(db, "a.test")
+    add(db, "b.test")
+    stop = threading.Event()
+    stop.set()
+
+    assert worker.run_cycle(stop) == 0

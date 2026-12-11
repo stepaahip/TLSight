@@ -85,21 +85,31 @@ jobs:
             config --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore .
 
   image-scan:
-    name: Build and scan image
+    name: Build and scan image (${{ matrix.image }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: web
+            dockerfile: docker/web.Dockerfile
+          - image: worker
+            dockerfile: docker/worker.Dockerfile
+          - image: edge
+            dockerfile: docker/edge/Dockerfile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Build legacy image
-        run: docker build -t ssl-monitor-legacy:ci .
+      - name: Build image
+        run: docker build -f "${{ matrix.dockerfile }}" -t "ssl-monitor-${{ matrix.image }}:ci" .
 
       - name: Save image
         run: |
           mkdir -p scan
-          docker save ssl-monitor-legacy:ci -o scan/image.tar
+          docker save "ssl-monitor-${{ matrix.image }}:ci" -o scan/image.tar
 
       - name: Trivy SARIF (artifact; Code scanning is not available on this plan, D22)
         run: |
@@ -111,7 +121,7 @@ jobs:
         run: |
           set -o pipefail
           {
-            echo '## Trivy image scan (HIGH, CRITICAL, fixable)'
+            echo "## Trivy image scan: ${{ matrix.image }} (HIGH, CRITICAL, fixable)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           docker run --rm -v "$PWD":/src -w /src "$TRIVY_IMAGE" \
@@ -126,7 +136,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: trivy-sarif
+          name: trivy-sarif-${{ matrix.image }}
           path: scan/trivy.sarif
           if-no-files-found: ignore
           retention-days: 30

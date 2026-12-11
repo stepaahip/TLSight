@@ -14,13 +14,12 @@ python3.14 -m venv .venv && . .venv/bin/activate
 pip install --require-hashes -r requirements/dev.txt
 ```
 
-Without a local `venv`, run any command in a throwaway container:
+Without a local `venv` (enough for everything), use the container helper:
 
 ```bash
-docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/src -w /src python:3.14-slim sh -c \
-  'python -m venv /tmp/v && . /tmp/v/bin/activate \
-   && pip install -q --require-hashes -r requirements/dev.txt \
-   && ruff check . && ruff format --check . && pytest --cov'
+scripts/dev.sh                         # ruff check + format check + pytest with coverage
+scripts/dev.sh pytest -k config -q     # any command
+scripts/dev.sh ruff format .           # format in place
 ```
 
 ## Checks (same as CI)
@@ -38,7 +37,8 @@ docker run --rm -v "$PWD":/repo ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --re
 
 # Dockerfile misconfiguration scan and image scan
 docker run --rm -v "$PWD":/src:ro -w /src aquasec/trivy:0.77.0 config --ignorefile .trivyignore .
-docker build -t ssl-monitor-legacy:local . && docker save ssl-monitor-legacy:local -o /tmp/image.tar
+docker build -f docker/web.Dockerfile -t ssl-monitor-web:local .   # also worker, edge/Dockerfile
+docker save ssl-monitor-web:local -o /tmp/image.tar
 docker run --rm -v /tmp:/w aquasec/trivy:0.77.0 image --input /w/image.tar \
   --severity HIGH,CRITICAL --ignore-unfixed
 ```
@@ -82,8 +82,10 @@ real host.
 ## Layout
 
 ```text
-app/                 legacy v0.1.x code (replaced in Phase 2, see docs/legacy-notes.md)
-src/ssl_monitor/     new package (worker/x509.py so far)
-tests/               pytest; conftest.py generates certificates
-requirements/        *.in (direct deps) and hashed *.txt
+src/ssl_monitor/common/   config, DB connections, IPC protocol, logging, version
+src/ssl_monitor/web/      Flask app, queries, metrics, templates/, static/
+src/ssl_monitor/worker/   loop, checker, targets, x509, alerts, mailer, requests, migrations/
+tests/                    pytest; generated certificates, local TLS and SMTP servers
+docker/                   web.Dockerfile, worker.Dockerfile, edge/ (Dockerfile, haproxy.cfg)
+requirements/             *.in (direct deps) and hashed *.txt
 ```
