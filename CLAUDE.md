@@ -90,8 +90,9 @@ pip-compile --generate-hashes requirements/worker.in -o requirements/worker.txt
 pip-compile --generate-hashes requirements/dev.in    -o requirements/dev.txt
 
 # containers
-docker compose config
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+docker compose config -q                              # without -q values (secrets) are printed
+GIT_COMMIT=$(git rev-parse --short HEAD) docker compose up -d --build
+# Phase 8 splits this: docker-compose.yml pulls published images, docker-compose.dev.yml builds
 docker compose ps
 docker compose logs -f worker
 tail -f logs/worker/worker.log logs/web/app.log

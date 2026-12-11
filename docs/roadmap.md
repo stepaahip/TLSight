@@ -229,9 +229,9 @@ protocol · 2f new web · 2g Compose switch, remove `app/`, real-host check.
       check/test email become requests; `202` + polling; UI shows "working…" per row with a
       30 s timeout (D41). Verified: tests and the HTTP run above.
 
-- [~] Integration test: web reads while worker writes (end-to-end test on one DB, done);
-      read-only bind mount with `DELETE` journal mode: tested on a read-only directory (2b),
-      the real `:ro` volume is checked in 2g. A locked DB answers `503`, not a crash.
+- [x] Integration test: web reads while worker writes (end-to-end test on one DB);
+      read-only bind mount with `DELETE` journal mode: tested on a read-only directory (2b)
+      and on the real `:ro` volume (2g, real host). A locked DB answers `503`, not a crash.
 
 - [x] SMTP password from secret file (D9), SMTP settings from env, nothing in the DB; Fernet,
       `FERNET_KEY` and the legacy `app/` removed (2g). An empty password file with `SMTP_USER`
@@ -242,7 +242,7 @@ protocol · 2f new web · 2g Compose switch, remove `app/`, real-host check.
       `alerts_sent`). Verified: `test_delete_cascades`.
 - [x] `docs/configuration.md` (variables, Compose-only values, host preparation for UID 10001)
       and `.env.example` rewritten for the new layout (2g).
-- [~] 2g: switch. Done: `docker/web.Dockerfile`, `docker/worker.Dockerfile`, `docker/edge/`
+- [x] 2g: switch. Done: `docker/web.Dockerfile`, `docker/worker.Dockerfile`, `docker/edge/`
       (HAProxy 3.4 LTS), `docker-compose.yml` per architecture §4, web `access.log` written by
       the app, heartbeat kept during long cycles, legacy `app/`, root `Dockerfile`, legacy
       tests and `prometheus-client` removed, CI builds and scans the three images. Verified
@@ -254,8 +254,12 @@ protocol · 2f new web · 2g Compose switch, remove `app/`, real-host check.
       test), denied port, test email error, 405/403/400/413, CSP, `Server` removed; data kept
       after `--force-recreate`; log files 0640 owned by 10001 with the host group; sqlite tool
       read-only; headless Chrome through edge without console errors; Trivy config clean and
-      0 fixable HIGH/CRITICAL in all three images; 318 tests pass. Pending: the owner's check on
-      the real host, then merge and `v0.2.0`.
+      0 fixable HIGH/CRITICAL in all three images; 318 tests pass. Real host (2026-12-11,
+      owner + checks above): legacy stack, volume and logs removed; 11 hosts added; delete and
+      re-add, duplicate message, On/Off, Run, Delete, search, sort, Connect IP display, ⚠ for
+      an unresolvable host; test email received; error alert sent after 3 failures (D36);
+      hosts kept across worker restarts. Follow-up: messages close by themselves, subject and
+      issuer wrap after commas (headless Chrome check). Released as `v0.2.0`.
 
 Done when: all legacy features work through the new path; web has no code path that writes the
 DB; endpoints added on the real host survive `docker compose up -d --force-recreate`.
@@ -281,12 +285,18 @@ together with the switch, otherwise web would need a non-internal network).
 - [x] Logging per D15 / architecture §11: file + stdout, rotation settings from env, file
       handlers opened only in the single Gunicorn worker; `access.log` written by the app;
       Gunicorn `workers=1`, `gthread`, 8 threads, logs to stdout only. Verified: stack run (2g).
-- [ ] Verify on a real host: files appear in `./logs/web` and `./logs/worker` owned by 10001,
+- [x] Verify on a real host: files appear in `./logs/web` and `./logs/worker` owned by 10001,
       rotation works (lower `LOG_MAX_BYTES` for the test), web cannot write to the worker's
-      log directory, `docker compose logs` still shows the same lines.
-- [ ] Checks on a real host: web container cannot reach the internet
+      log directory, `docker compose logs` still shows the same lines. Verified 2026-12-11:
+      files 0640 `10001:<host group>`; rotation in a throwaway project with
+      `LOG_MAX_BYTES=65536` (`access.log.1` at 65 452 bytes); web has no `/logs/worker` and a
+      read-only root; last 20 access lines identical in `docker compose logs` and the file.
+- [x] Checks on a real host: web container cannot reach the internet
       (`docker compose exec web python -c "import socket; socket.create_connection(('1.1.1.1',443),3)"` fails);
       DB is read-only in web; worker has no published port; repeat the 50-refresh test.
+      Verified 2026-12-11: `Network is unreachable`; write over `mode=rw` refused ("readonly
+      database"); worker publishes no ports; 50 × (`/` + `/api/endpoints`) through edge, all
+      `200`.
 
 Done when: `trivy config` clean (or exceptions with reason + expiry); isolation checks pass.
 

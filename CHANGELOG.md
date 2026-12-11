@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Security
 
 - New layout (step 2g): edge (HAProxy) is the only published port (`127.0.0.1`); web has a
@@ -105,5 +107,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Legacy baseline before the restructuring: Flask web + scheduler container, SQLite, TLS expiry
 checks, email alerts, Prometheus metrics. See `docs/legacy-notes.md`.
 
-[Unreleased]: https://github.com/stepaahip/ssl-expiry-monitor/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/stepaahip/ssl-expiry-monitor/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/stepaahip/ssl-expiry-monitor/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/stepaahip/ssl-expiry-monitor/releases/tag/v0.1.0

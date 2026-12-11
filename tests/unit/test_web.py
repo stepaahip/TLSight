@@ -15,7 +15,7 @@ from ssl_monitor.common import ipc
 from ssl_monitor.common.clock import utc_now
 from ssl_monitor.common.config import WebConfig, WorkerConfig
 from ssl_monitor.common.db import connect_rw
-from ssl_monitor.common.version import BuildInfo
+from ssl_monitor.common.version import BuildInfo, __version__
 from ssl_monitor.web import metrics
 from ssl_monitor.web.app import create_app
 from ssl_monitor.worker import store
@@ -79,7 +79,7 @@ def test_index_has_csp_and_no_inline_code(env):
     assert "script-src 'self'" in r.headers["Content-Security-Policy"]
     assert r.headers["X-Frame-Options"] == "DENY"
     html = r.get_data(as_text=True)
-    assert "v0.2.0-dev" in html
+    assert f"v{__version__}" in html
     assert re.search(r"<script(?![^>]*\bsrc=)", html) is None
     assert "<style" not in html
     assert " style=" not in html
@@ -334,7 +334,7 @@ def test_metrics_endpoint(env):
     assert "b.test" not in text  # disabled endpoints are not exported
     assert "never.test" not in text  # unknown values are absent
     assert "ssl_monitor_worker_heartbeat_timestamp_seconds " in text
-    assert 'ssl_monitor_build_info{component="web",version="0.2.0-dev",commit=""} 1' in text
+    assert f'ssl_monitor_build_info{{component="web",version="{__version__}",commit=""}} 1' in text
 
 
 def test_metrics_label_escaping():
