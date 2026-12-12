@@ -1,5 +1,5 @@
 # Worker image: the only component that writes the DB, connects out, reads secrets and sends
-# email (architecture §3). Holds only ssl_monitor.common and ssl_monitor.worker.
+# email (architecture §3). Holds only tlsight.common and tlsight.worker.
 # Non-root UID 10001; Compose adds read_only, tmpfs /tmp, cap_drop ALL, no-new-privileges.
 FROM python:3.14-slim@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58
 
@@ -23,9 +23,9 @@ RUN pip install --require-hashes -r /tmp/requirements.txt \
     && pip uninstall -y pip
 
 WORKDIR /app
-COPY src/ssl_monitor/__init__.py ssl_monitor/__init__.py
-COPY src/ssl_monitor/common ssl_monitor/common
-COPY src/ssl_monitor/worker ssl_monitor/worker
+COPY src/tlsight/__init__.py tlsight/__init__.py
+COPY src/tlsight/common tlsight/common
+COPY src/tlsight/worker tlsight/worker
 RUN python -m compileall -q /app
 
 USER 10001:10001
@@ -35,14 +35,14 @@ USER 10001:10001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD ["python", "-c", "import os,sys,time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/worker-heartbeat') < 120 else 1)"]
 
-CMD ["python", "-m", "ssl_monitor.worker"]
+CMD ["python", "-m", "tlsight.worker"]
 
 ARG GIT_COMMIT=""
 ARG BUILD_DATE=""
 ENV GIT_COMMIT=${GIT_COMMIT} \
     BUILD_DATE=${BUILD_DATE}
-LABEL org.opencontainers.image.title="ssl-monitor-worker" \
-      org.opencontainers.image.source="https://github.com/stepaahip/ssl-expiry-monitor" \
+LABEL org.opencontainers.image.title="tlsight-worker" \
+      org.opencontainers.image.source="https://github.com/stepaahip/tlsight" \
       org.opencontainers.image.revision="${GIT_COMMIT}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
       org.opencontainers.image.licenses="MIT"

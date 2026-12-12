@@ -3,8 +3,8 @@ from datetime import timedelta
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 
-from ssl_monitor.worker.x509 import MAX_DER_BYTES, CertificateParseError, parse_leaf
 from tests.conftest import NOW
+from tlsight.worker.x509 import MAX_DER_BYTES, CertificateParseError, parse_leaf
 
 
 def test_rsa_self_signed(cert_factory, rsa_key):

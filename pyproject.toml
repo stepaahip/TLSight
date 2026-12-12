@@ -1,5 +1,5 @@
 [project]
-name = "ssl-monitor"
+name = "tlsight"
 dynamic = ["version"]
 description = "Self-hosted TLS certificate expiry monitor"
 readme = "README.md"
@@ -39,7 +39,7 @@ filterwarnings = ["error"]
 
 [tool.coverage.run]
 branch = true
-source = ["ssl_monitor"]
+source = ["tlsight"]
 
 [tool.coverage.report]
 show_missing = true

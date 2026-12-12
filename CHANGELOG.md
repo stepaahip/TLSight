@@ -11,16 +11,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Copy-to-clipboard buttons: on the main page next to the address a check used (bold); on the
   endpoint page next to every IP address, the serial (hex and decimal) and every SHA-256.
 - "Metrics ↗" link in the header.
-- Metrics `ssl_cert_trusted`, `ssl_monitor_alerts{status}` and
-  `ssl_monitor_build_info{component="worker"}`; `docs/metrics.md` with all series and example
+- Metrics `ssl_cert_trusted`, `tlsight_alerts{status}` and
+  `tlsight_build_info{component="worker"}`; `docs/metrics.md` with all series and example
   Prometheus alert rules.
-- Backup and restore commands: `python -m ssl_monitor.worker backup` and
+- Backup and restore commands: `python -m tlsight.worker backup` and
   `restore FILE` (`docs/operations.md`). Manual backups are never rotated; a restore copies the
   current database first and is refused while the worker runs.
 - End-to-end alert test with a local TLS server and a local SMTP server.
 
 ### Changed
 
+- **Renamed to TLSight** ("TLS certificate expiry and trust monitor"), with a logo
+  (`docs/assets/`: logo, icon, social preview) shown in the UI header and as the favicon.
+  Breaking:
+  - Python package `ssl_monitor` → `tlsight` (`python -m tlsight.worker ...`);
+  - Compose project `ssl-monitor` → `tlsight`, images `tlsight-<component>`: the data volume
+    changes, move the database as described in `docs/operations.md` (Upgrade from
+    `ssl-monitor`);
+  - metrics `ssl_monitor_*` → `tlsight_*` (`ssl_cert_*` unchanged);
+  - email subjects `[SSL] ...` → `[TLSight] ...`;
+  - header `X-Requested-By: ssl-monitor` → `X-Requested-By: tlsight`.
 - A failed alert email is retried for 24 hours after it was queued (was: 5 attempts), then
   marked failed with an ERROR log line.
 - The temporary "Send test email" button is removed; `POST /api/test-email` stays

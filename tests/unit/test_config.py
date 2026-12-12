@@ -2,7 +2,7 @@ import ipaddress
 
 import pytest
 
-from ssl_monitor.common.config import (
+from tlsight.common.config import (
     ConfigError,
     load_web_config,
     load_worker_config,

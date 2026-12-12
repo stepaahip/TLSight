@@ -3,7 +3,7 @@ import socket
 
 import pytest
 
-from ssl_monitor.worker.targets import (
+from tlsight.worker.targets import (
     TargetDenied,
     TargetPolicy,
     address_denial,

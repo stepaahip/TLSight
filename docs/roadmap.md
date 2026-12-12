@@ -59,6 +59,7 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D47 (2026-12-11) | Custom CA per endpoint (replaces "no extra CA option" of D46): uploaded on the endpoint page (PEM with up to 5 certificates or one DER; each a CA or self-signed), parsed and stored by the worker (migration `003`, `endpoint_cas`); an endpoint with a custom CA is verified against it **only**, not the system store. The table shows a green ⚙ instead of ✓ for such endpoints. Not part of CSV import/export. PKCS#7 (`.p7b`) is the DER form of a whole chain; there is no other DER chain format | Owner request: internal hosts signed by a private CA |
 | D48 (2026-12-11) | Follow-ups before `v0.3.0`: a custom CA can be chosen in the Add form and is stored with the new endpoint before its first check (a duplicate keeps its own CA; a bad file adds nothing); an endpoint added with a connect IP gets "Edit Connect IP" on its page (change or remove; same id, history and alert state); "SSL Expiry Monitor" links to the main page on every page; "Top" button on the endpoint page. Endpoint groups go to Phase 9 | Owner feedback on the custom CA build |
 | D49 (2026-12-11) | Batch 3 (Phases 6, 7): alert delivery is retried at the end of every cycle and every 5 minutes for 24 h after the alert was queued, then `failed` with an ERROR (instead of 5 attempts). The "Send test email" button is removed (API `POST /api/test-email` stays, docs/operations.md); a "Metrics ↗" link takes its place. Alerts are verified end to end with a local TLS server and a local SMTP server (pytest), the owner's host checks the real email and `--force-recreate`. Manual backup and restore are worker commands (`backup`, `restore FILE`), documented and tested; automatic scheduled backups stay in Phase 9 | Owner answers for batch 3 |
+| D50 (2026-12-11) | Name **TLSight**, tagline "TLS certificate expiry and trust monitor" (SSL is the obsolete protocol name; CertWatch, CertScope, CertLens, CertPulse, TLScope and similar names are taken). Logo B (shield + lens with an eye, the pupil is the green status dot). Package `tlsight`, Compose project and images `tlsight`, metrics `ssl_monitor_*` → `tlsight_*` while `ssl_cert_*` stay (domain term, as in blackbox exporter `probe_ssl_*`), email prefix `[TLSight]`. Data moves to the new volume with `restore` (`docs/operations.md`). Before `v1.0.0`, so the breaking changes go into one release | Owner decision; small follow-ups decided by the assistant |
 | D29 (2026-12-08) | Basic target policy moves from Phase 4 into Phase 2 step 2c: ports `ALLOWED_PORTS` (443, 8443), loopback/link-local/multicast/reserved always denied, private ranges denied except `ALLOWED_PRIVATE_NETWORKS` (D23). DNS is resolved fresh on **every** check; the worker connects to the address it has just validated (no second lookup), so DNS changes are followed | Without it the worker would be an open SSRF proxy once it is the only component with network |
 | D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
@@ -471,6 +472,26 @@ Backup and restore (MVP criterion 6, D49):
       than 3 minutes or missing (age computed by web, not the browser clock). Verified in
       headless Chrome (missing heartbeat); owner's host: worker stopped for 3+ min (2026-12-11).
 
+## Name, logo and UI polish (D50)
+
+- [x] Main page header: `Endpoints: N · Last cycle (UTC): ...` under the title. Verified in
+      headless Chrome.
+- [x] Endpoint page: short explanations under Chains, "Presented by the server" and
+      "Verified to a trusted root". Verified in headless Chrome.
+- [x] Copy buttons: main page next to the bold (used) address; endpoint page next to every
+      IP, serial (hex, dec) and SHA-256. Verified in headless Chrome (clipboard content) and
+      by the owner (2026-12-11).
+- [x] "checking…" / "deleting…" under Run/Delete and "enabling…" / "disabling…" under On/Off,
+      in a reserved line. Verified in headless Chrome: column positions and row heights equal
+      before and during the actions.
+- [x] Rename to TLSight with logo, favicon, social preview (`docs/assets/`), upgrade steps in
+      `docs/operations.md`. Verified: tests; throwaway stacks (old version as a separate
+      project with data → new version → `restore` from the old volume mounted read-only →
+      endpoints back, `tlsight_*` metrics, logo and favicon served, old header refused).
+- [ ] Owner's host: the upgrade steps from `docs/operations.md` on the real data.
+- [ ] Owner: rename the GitHub repository to `tlsight`, set the social preview image
+      (`docs/assets/social-preview.png`), update the local `origin` URL.
+
 ## Phase 8 — Release pipeline → v1.0.0 (MVP)
 
 - [ ] `release.yml` on tag `vX.Y.Z`: verify (SemVer, on `main`, CHANGELOG section, Compose uses
@@ -493,6 +514,16 @@ Backup and restore (MVP criterion 6, D49):
       one long list. To decide before the work starts: one group per endpoint or tags, a group
       column in CSV import/export, per-group alert recipients, a group page vs a filter on
       the main page, group in metrics labels.
+- [ ] Domain security checks (owner request 2026-12-11): for the domain of each endpoint,
+      report missing or unexpected records and listings, shown on the endpoint page (not
+      emailed at first). Candidates: CAA (missing, or the current issuer not allowed), DNSSEC
+      status, presence in public blocklists (DNSBL / Safe Browsing style lists, with their
+      terms of use), CT log entries for certificates the owner did not expect, HSTS (header,
+      preload), and for mail domains SPF / DMARC / MTA-STS / TLSA (DANE). To decide before the
+      work starts: which checks, how often (separate from the TLS interval), a DNS library
+      (new worker dependency, needs approval) or DNS-over-HTTPS, which outbound requests the
+      worker may make (each list is a third party that sees the domains), and whether results
+      affect alerts or metrics.
 
 ## MVP criteria
 

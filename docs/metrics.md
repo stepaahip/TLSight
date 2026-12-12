@@ -24,11 +24,11 @@ Endpoint labels: `endpoint_id`, `host`, `port`, `connect_ip` (`""` when the endp
 | `ssl_cert_trusted` | gauge | endpoint | `1` chain and hostname verified (system CAs, or the endpoint's custom CA), `0` untrusted or hostname mismatch; absent when the check failed or the verifying handshake itself failed |
 | `ssl_check_success` | gauge | endpoint | `1` last check succeeded, `0` failed |
 | `ssl_check_last_timestamp_seconds` | gauge | endpoint | time of the last check, Unix time |
-| `ssl_monitor_endpoints` | gauge | `state` = `enabled` / `disabled` | number of endpoints |
-| `ssl_monitor_alerts` | gauge | `status` = `pending` / `sent` / `failed` | alert emails in the database (deleted with their endpoint) |
-| `ssl_monitor_worker_heartbeat_timestamp_seconds` | gauge | – | last worker heartbeat (every 30 s), Unix time |
-| `ssl_monitor_worker_last_cycle_timestamp_seconds` | gauge | – | end of the last completed check cycle, Unix time |
-| `ssl_monitor_build_info` | gauge | `component` = `web` / `worker`, `version`, `commit` | `1`; the worker series comes from its last start |
+| `tlsight_endpoints` | gauge | `state` = `enabled` / `disabled` | number of endpoints |
+| `tlsight_alerts` | gauge | `status` = `pending` / `sent` / `failed` | alert emails in the database (deleted with their endpoint) |
+| `tlsight_worker_heartbeat_timestamp_seconds` | gauge | – | last worker heartbeat (every 30 s), Unix time |
+| `tlsight_worker_last_cycle_timestamp_seconds` | gauge | – | end of the last completed check cycle, Unix time |
+| `tlsight_build_info` | gauge | `component` = `web` / `worker`, `version`, `commit` | `1`; the worker series comes from its last start |
 
 Days left in `ssl_cert_days_left` are computed at scrape time from the stored expiry; for
 alerting prefer `ssl_cert_not_after_timestamp_seconds - time()`.
@@ -37,7 +37,7 @@ alerting prefer `ssl_cert_not_after_timestamp_seconds - time()`.
 
 ```yaml
 groups:
-  - name: ssl-expiry-monitor
+  - name: tlsight
     rules:
       - alert: CertificateExpiresSoon
         expr: ssl_cert_not_after_timestamp_seconds - time() < 14 * 86400
@@ -65,16 +65,16 @@ groups:
         labels: { severity: warning }
 
       - alert: SslMonitorWorkerSilent
-        expr: time() - ssl_monitor_worker_heartbeat_timestamp_seconds > 180
+        expr: time() - tlsight_worker_heartbeat_timestamp_seconds > 180
         labels: { severity: critical }
 
       - alert: SslMonitorWorkerMissing
-        expr: absent(ssl_monitor_worker_heartbeat_timestamp_seconds)
+        expr: absent(tlsight_worker_heartbeat_timestamp_seconds)
         for: 10m
         labels: { severity: critical }
 
       - alert: SslMonitorAlertEmailFailed
-        expr: increase(ssl_monitor_alerts{status="failed"}[1h]) > 0
+        expr: increase(tlsight_alerts{status="failed"}[1h]) > 0
         labels: { severity: warning }
         annotations:
           summary: "An alert email was given up after 24 h of retries; see the worker log"

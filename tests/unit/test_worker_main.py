@@ -4,12 +4,12 @@ from contextlib import closing
 
 import pytest
 
-from ssl_monitor.common.config import WorkerConfig
-from ssl_monitor.common.db import connect_rw
-from ssl_monitor.worker import main as worker_main
-from ssl_monitor.worker import store
-from ssl_monitor.worker.main import Loop
-from ssl_monitor.worker.migrate import BACKUPS_KEPT, backup, migrate
+from tlsight.common.config import WorkerConfig
+from tlsight.common.db import connect_rw
+from tlsight.worker import main as worker_main
+from tlsight.worker import store
+from tlsight.worker.main import Loop
+from tlsight.worker.migrate import BACKUPS_KEPT, backup, migrate
 
 
 class FakeWorker:
@@ -317,7 +317,7 @@ def test_second_worker_refuses_to_start_without_touching_the_log(monkeypatch, tm
     ("content", "reason"),
     [
         (b"not a database at all, just text" * 10, "not a SQLite database"),
-        (None, "not an ssl-expiry-monitor database"),
+        (None, "not a TLSight database"),
         ("future", "newer than this version knows"),
     ],
 )

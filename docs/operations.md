@@ -9,7 +9,7 @@ The UI has no test email button (it was temporary, D41). Check the SMTP setup th
 the email goes to `ALERT_TO` only:
 
 ```bash
-curl -s -X POST -H 'X-Requested-By: ssl-monitor' -H 'Content-Type: application/json' \
+curl -s -X POST -H 'X-Requested-By: tlsight' -H 'Content-Type: application/json' \
   -d '{}' http://127.0.0.1:8080/api/test-email
 # → {"request_id": "<id>"}; then, after a few seconds:
 curl -s http://127.0.0.1:8080/api/requests/<id>
@@ -24,7 +24,7 @@ logs an ERROR (`event=alert_send_failed ... final=True`, roadmap D49). A sent em
 sent again; the one exception is a worker crash between the SMTP server accepting the email and
 the database recording it, where the email is sent once more after the restart.
 
-Watch for failed deliveries with the `ssl_monitor_alerts{status="failed"}` metric
+Watch for failed deliveries with the `tlsight_alerts{status="failed"}` metric
 ([metrics.md](metrics.md)) or in the log:
 
 ```bash
@@ -37,7 +37,7 @@ The database lives in the `data` volume. The worker copies it with the SQLite ba
 while it runs) to `/data/backups/`:
 
 ```bash
-docker compose exec worker python -m ssl_monitor.worker backup
+docker compose exec worker python -m tlsight.worker backup
 # backup written: /data/backups/app-20261211T120000Z-manual.db
 docker compose cp worker:/data/backups/app-20261211T120000Z-manual.db ./backups/
 ```
@@ -58,10 +58,44 @@ chmod 0644 ./backups/app-20261211T120000Z-manual.db
 docker compose cp ./backups/app-20261211T120000Z-manual.db worker:/data/backups/
 # restore
 docker compose run --rm --no-deps worker \
-  python -m ssl_monitor.worker restore /data/backups/app-20261211T120000Z-manual.db
+  python -m tlsight.worker restore /data/backups/app-20261211T120000Z-manual.db
 docker compose up -d
 ```
 
 A backup from an older version is migrated when the worker starts (with the usual
 pre-migration copy); a backup from a newer version is refused. Files that are not an
-ssl-expiry-monitor database, or are damaged, are refused and nothing is changed.
+tlsight database, or are damaged, are refused and nothing is changed.
+
+## Upgrade from `ssl-monitor` (rename to TLSight, v0.4.0)
+
+The Compose project was `ssl-monitor`, now it is `tlsight`. Docker names volumes after the
+project, so the new stack starts with an empty `tlsight_data` volume. The old data stays in
+`ssl-monitor_data` until it is moved with `restore`:
+
+```bash
+# 1. on the old version: a manual backup, then stop and remove the old containers
+docker compose exec worker python -m ssl_monitor.worker backup
+docker compose down                       # no -v: the old volumes stay
+
+# 2. the new version: builds tlsight-*:local and starts with an empty database
+git pull   # or: git checkout <the release tag>
+GIT_COMMIT=$(git rev-parse --short HEAD) docker compose up -d --build
+
+# 3. copy the old database into the new volume (the old volume is mounted read-only)
+docker compose stop worker web
+docker compose run --rm --no-deps -v ssl-monitor_data:/old:ro worker \
+  python -m tlsight.worker restore /old/app.db
+docker compose up -d
+```
+
+Check the endpoints, history and custom CAs in the UI. Then remove what the old project left:
+
+```bash
+docker volume rm ssl-monitor_data ssl-monitor_ipc     # also drops its automatic backups
+docker image rm ssl-monitor-edge:local ssl-monitor-web:local ssl-monitor-worker:local
+```
+
+Other changes to check: Prometheus rules and dashboards that use `ssl_monitor_*` series
+(now `tlsight_*`, `docs/metrics.md`; `ssl_cert_*` are unchanged), email filters on the
+`[SSL]` subject prefix (now `[TLSight]`), and scripts that send `X-Requested-By: ssl-monitor`
+(now `tlsight`). Reload open UI tabs: the old page sends the old header and gets `403`.

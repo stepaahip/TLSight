@@ -5,9 +5,9 @@ import stat
 
 import pytest
 
-from ssl_monitor.common.config import LogConfig
-from ssl_monitor.common.logs import LogSetupError, log_startup, setup_logging
-from ssl_monitor.common.version import BuildInfo
+from tlsight.common.config import LogConfig
+from tlsight.common.logs import LogSetupError, log_startup, setup_logging
+from tlsight.common.version import BuildInfo
 
 
 @pytest.fixture
@@ -110,7 +110,7 @@ def test_masks_secrets_in_tracebacks(tmp_path):
 
 
 def test_access_log_has_its_own_file(tmp_path):
-    from ssl_monitor.common.logs import setup_access_log
+    from tlsight.common.logs import setup_access_log
 
     stream = io.StringIO()
     logger = setup_access_log(LogConfig(dir=str(tmp_path)), "access.log", stream=stream)
@@ -118,7 +118,7 @@ def test_access_log_has_its_own_file(tmp_path):
         logger.info('client=127.0.0.1 method=GET path="/" status=200')
 
         text = (tmp_path / "access.log").read_text()
-        assert 'ssl_monitor.access client=127.0.0.1 method=GET path="/" status=200' in text
+        assert 'tlsight.access client=127.0.0.1 method=GET path="/" status=200' in text
         assert text == stream.getvalue()
         assert logger.propagate is False  # not repeated in app.log
         assert stat.S_IMODE(os.stat(tmp_path / "access.log").st_mode) == 0o640
@@ -130,7 +130,7 @@ def test_access_log_has_its_own_file(tmp_path):
 
 
 def test_access_log_unwritable_dir_fails(tmp_path):
-    from ssl_monitor.common.logs import setup_access_log
+    from tlsight.common.logs import setup_access_log
 
     with pytest.raises(LogSetupError, match="cannot open"):
         setup_access_log(LogConfig(dir=str(tmp_path / "missing")))

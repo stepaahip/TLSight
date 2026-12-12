@@ -15,8 +15,8 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 
 ARG GIT_COMMIT=""
 ARG BUILD_DATE=""
-LABEL org.opencontainers.image.title="ssl-monitor-edge" \
-      org.opencontainers.image.source="https://github.com/stepaahip/ssl-expiry-monitor" \
+LABEL org.opencontainers.image.title="tlsight-edge" \
+      org.opencontainers.image.source="https://github.com/stepaahip/tlsight" \
       org.opencontainers.image.revision="${GIT_COMMIT}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
       org.opencontainers.image.licenses="MIT"

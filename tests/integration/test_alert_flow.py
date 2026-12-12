@@ -13,16 +13,16 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from ssl_monitor.common.config import SmtpConfig, WorkerConfig
-from ssl_monitor.common.db import connect_ro
-from ssl_monitor.worker import checker, service
-from ssl_monitor.worker.checker import run_check
-from ssl_monitor.worker.migrate import migrate
-from ssl_monitor.worker.service import Worker
 from tests.conftest import make_cert
 from tests.smtp_server import LocalSmtpServer
 from tests.tls_server import LocalServer, write_cert_and_key
 from tests.unit.test_service import add
+from tlsight.common.config import SmtpConfig, WorkerConfig
+from tlsight.common.db import connect_ro
+from tlsight.worker import checker, service
+from tlsight.worker.checker import run_check
+from tlsight.worker.migrate import migrate
+from tlsight.worker.service import Worker
 
 PUBLIC = "93.184.215.14"  # never contacted: connections are redirected to loopback
 T0 = datetime.now(UTC).replace(microsecond=0)
@@ -101,7 +101,7 @@ def subjects(server):
         line
         for m in server.messages
         for line in m.splitlines()
-        if line.startswith("Subject: [SSL]")
+        if line.startswith("Subject: [TLSight]")
     ]
 
 
@@ -115,8 +115,8 @@ def test_alert_flow_sends_every_email_once(env):
         worker.run_cycle()  # 13 days left: 14-day threshold
         worker.run_cycle()
         assert subjects(mail) == [
-            "Subject: [SSL] Expiring in 20 days: a.test:443",
-            "Subject: [SSL] Expiring in 13 days: a.test:443",
+            "Subject: [TLSight] Expiring in 20 days: a.test:443",
+            "Subject: [TLSight] Expiring in 13 days: a.test:443",
         ]
 
         env.now = T0 + timedelta(days=21)
@@ -129,13 +129,13 @@ def test_alert_flow_sends_every_email_once(env):
         restarted.deliver_alerts()
         restarted.run_cycle()
         restarted.deliver_alerts()
-        assert subjects(mail)[2:] == ["Subject: [SSL] EXPIRED: a.test:443"]
+        assert subjects(mail)[2:] == ["Subject: [TLSight] EXPIRED: a.test:443"]
 
     with env.serve(T0 + timedelta(days=400), serial=2), LocalSmtpServer() as mail:
         renewed = env.worker(mail.port)
         renewed.run_cycle()  # new certificate: recovery
         renewed.run_cycle()
-        assert subjects(mail) == ["Subject: [SSL] Recovered: a.test:443"]
+        assert subjects(mail) == ["Subject: [TLSight] Recovered: a.test:443"]
 
     assert env.alerts() == [
         ("expiring", 30, "sent"),

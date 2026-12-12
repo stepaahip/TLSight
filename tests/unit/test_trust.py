@@ -12,25 +12,25 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
-from ssl_monitor.common.clock import to_iso
-from ssl_monitor.common.config import WorkerConfig
-from ssl_monitor.common.db import connect_ro, connect_rw
-from ssl_monitor.worker import store
-from ssl_monitor.worker.checker import Timeouts, run_check
-from ssl_monitor.worker.migrate import migrate
-from ssl_monitor.worker.service import Worker
-from ssl_monitor.worker.targets import TargetPolicy
-from ssl_monitor.worker.x509 import (
+from tests.conftest import make_cert
+from tests.tls_server import LocalServer, write_cert_and_key
+from tests.unit.test_checker import PUBLIC, public_resolver, redirect
+from tests.unit.test_service import SMTP, FakeSender
+from tlsight.common.clock import to_iso
+from tlsight.common.config import WorkerConfig
+from tlsight.common.db import connect_ro, connect_rw
+from tlsight.worker import store
+from tlsight.worker.checker import Timeouts, run_check
+from tlsight.worker.migrate import migrate
+from tlsight.worker.service import Worker
+from tlsight.worker.targets import TargetPolicy
+from tlsight.worker.x509 import (
     CertificateParseError,
     chain_certs,
     details,
     parse_ca_upload,
     pkcs7,
 )
-from tests.conftest import make_cert
-from tests.tls_server import LocalServer, write_cert_and_key
-from tests.unit.test_checker import PUBLIC, public_resolver, redirect
-from tests.unit.test_service import SMTP, FakeSender
 
 FAST = Timeouts(connect=1, handshake=1)
 NOW = datetime.now(UTC)
@@ -144,7 +144,7 @@ def test_unknown_root_with_system_store(monkeypatch, pki):
 
 def test_verifying_handshake_failure_is_error(monkeypatch, pki):
     """The reading handshake works, the verifying one cannot connect: status error."""
-    from ssl_monitor.worker import checker
+    from tlsight.worker import checker
 
     with serve(pki, (pki["leaf"](), pki["inter"])) as server:
         redirect(monkeypatch, server.port)
@@ -259,7 +259,7 @@ def test_checks_store_trust_details_and_deduplicated_chains(monkeypatch, pki, db
 
 
 def test_failed_check_stores_no_details(db):
-    from ssl_monitor.worker.checker import CheckResult
+    from tlsight.worker.checker import CheckResult
 
     with connect_rw(db) as conn:
         check_id = store.insert_check(

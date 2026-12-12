@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from ssl_monitor.common.db import connect_ro, connect_rw
-from ssl_monitor.worker.migrate import (
+from tlsight.common.db import connect_ro, connect_rw
+from tlsight.worker.migrate import (
     BACKUPS_KEPT,
     Migration,
     MigrationError,
