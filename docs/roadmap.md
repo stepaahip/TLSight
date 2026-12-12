@@ -531,7 +531,8 @@ Backup and restore (MVP criterion 6, D49):
 - [x] Owner's host: email on (About, test email, logs), then `EMAIL_ALERTS=off` (About shows
       off; the hint moved to its own line after the owner's feedback). Confirmed 2026-12-11.
 - [x] Settings page (D52): `/settings` with theme, check interval (hours), history retention,
-      email on/off, sender, recipients, thresholds; source per field, reset to `.env`, read-only
+      email on/off, sender, recipients, thresholds; source per field, reset to `.env` (only
+      where `.env` sets the variable, owner feedback 2026-12-12), read-only
       SMTP connection, "Send test email"; `set_settings` request validated by the worker with
       the startup loader, stored in `ui_settings` (migration `005`), applied at once (interval
       moves the current wait, lower retention deletes at once), published in

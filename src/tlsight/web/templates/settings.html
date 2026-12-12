@@ -36,7 +36,8 @@ Change or reset the values below.</div>
   </section>
   {% else %}
   <p class="muted small settings-intro">A value set here overrides the same variable in <code>.env</code>;
-    <em>Reset to .env</em> removes it again. Changes apply at once, without a restart.</p>
+    <em>Reset to .env</em> (shown when <code>.env</code> has the variable) removes it again.
+    Changes apply at once, without a restart.</p>
   <form id="settingsForm" novalidate autocomplete="off">
     {% for section in sections %}
     <section class="card">
@@ -57,16 +58,17 @@ Change or reset the values below.</div>
             {% endif %}
             {% if f.unit %}<span class="muted">{{ f.unit }}</span>{% endif %}
             <span class="source source-{{ row.source }}">{{ row.source_label }}</span>
-            {% if row.source == "ui" %}<button type="button" class="btn btn-outline btn-sm reset-btn" data-key="{{ f.key }}">Reset to .env</button>{% endif %}
+            {% if row.resettable %}<button type="button" class="btn btn-outline btn-sm reset-btn" data-key="{{ f.key }}">Reset to .env</button>{% endif %}
           </div>
-          <div class="muted small">{{ f.help }}{% if row.source == "ui" %} Without this override: {{ row.env_value or "not set" }} ({{ row.env_source }}).{% endif %}</div>
+          <div class="muted small">{{ f.help }}{% if row.resettable %} In <code>.env</code>: {{ row.env_value }}.{% endif %}</div>
         </div>
         {% endfor %}
       </div>
       {% if section.title == "Email alerts" %}
       <h3>SMTP connection</h3>
-      <p class="muted small section-help">Set in <code>.env</code> and the password file; a change needs
-        <code>docker compose up -d</code> (<a href="{{ project_url }}/blob/main/docs/configuration.md#email-alerts-optional" target="_blank" rel="noopener">configuration ↗</a>).</p>
+      <p class="muted small section-help">These parameters are set in <code>.env</code> and
+        <code>secrets/smtp_password</code>.<br>
+        A change needs <code>docker compose up -d</code> (<a href="{{ project_url }}/blob/main/docs/configuration.md#email-alerts-optional" target="_blank" rel="noopener">configuration ↗</a>).</p>
       <dl class="facts" id="smtpFacts">
         <dt>Host</dt><dd>{{ smtp.host or "not set" }}</dd>
         <dt>Port</dt><dd>{{ smtp.port }}</dd>

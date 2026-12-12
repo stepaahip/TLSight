@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings page (`/settings`, link in the header): theme (system, light, dark), check interval,
   history retention, email alerts on/off, sender, recipients and alert thresholds. A value set
   there overrides `.env` and applies at once, without a restart; each field shows where its
-  value comes from and can be reset to `.env`. The SMTP connection is shown read-only, and
+  value comes from and can be reset to `.env` when `.env` sets it. The SMTP connection is shown read-only, and
   "Send test email" is back as a button.
 - Dark theme for every page.
 

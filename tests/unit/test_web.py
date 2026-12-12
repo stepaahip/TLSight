@@ -620,7 +620,11 @@ def _publish_settings(db, overrides, env=None):
 
 def test_settings_page_shows_values_sources_and_smtp(env):
     client, db, _ = env
-    _publish_settings(db, {"CHECK_INTERVAL_SECONDS": "5400", "THEME": "dark"})
+    _publish_settings(
+        db,
+        {"CHECK_INTERVAL_SECONDS": "5400", "THEME": "dark", "CHECK_RETENTION_DAYS": "30"},
+        env={"CHECK_RETENTION_DAYS": "90"},
+    )
 
     r = client.get("/settings")
 
@@ -629,17 +633,20 @@ def test_settings_page_shows_values_sources_and_smtp(env):
     assert re.search(r"<script(?![^>]*\bsrc=)", html) is None
     assert " style=" not in html
     assert '<html lang="en" data-theme="dark">' in html
-    # 5400 s are shown as 1.5 hours; source "set here" with a reset button
+    # 5400 s are shown as 1.5 hours
     assert re.search(r'id="set-CHECK_INTERVAL_SECONDS"[^>]*value="1.5"', html)
-    assert 'data-key="CHECK_INTERVAL_SECONDS">Reset to .env</button>' in html
-    assert "Without this override: 12 (default)." in html
+    # Reset only where .env has the variable; otherwise it would fall back to nothing
+    assert 'data-key="CHECK_RETENTION_DAYS">Reset to .env</button>' in html
+    assert "In <code>.env</code>: 90." in html
+    assert 'data-key="CHECK_INTERVAL_SECONDS">Reset' not in html
+    assert 'data-key="THEME">Reset' not in html
     assert 'class="source source-env">from .env</span>' in html
     assert '<option value="dark" selected>dark</option>' in html
     assert "<dt>Host</dt><dd>smtp.example.test</dd>" in html
     assert "<dt>TLS</dt><dd>starttls</dd>" in html
     assert '<dd id="emailState">on</dd>' in html
     assert 'id="testEmailBtn"' in html
-    assert "password" not in html.lower().replace("password file", "")
+    assert "password" not in html.lower().replace("secrets/smtp_password", "")  # path only
 
 
 def test_settings_page_before_worker_reports(env):

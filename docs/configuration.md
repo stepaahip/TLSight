@@ -64,7 +64,9 @@ Variables marked **Settings page** can also be set in the UI (next section).
 
 - `.env` gives the default; a value saved on the page overrides it and is kept in the
   database (`ui_settings`), so it survives restarts and upgrades. Each field shows its source
-  (*set here*, *from .env*, *default*); **Reset to .env** removes the saved value.
+  (*set here*, *from .env*, *default*); **Reset to .env** removes the saved value. It is
+  shown only when `.env` sets the variable: otherwise a reset would fall back to the default
+  or to nothing (e.g. no recipients), so change the value instead.
 - The worker validates a saved value exactly like the environment variable (same ranges and
   formats) and applies it at once: a new check interval also moves the current wait, a lower
   retention deletes old checks right away. Every change is logged as
