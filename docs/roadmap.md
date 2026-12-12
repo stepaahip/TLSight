@@ -488,6 +488,12 @@ Backup and restore (MVP criterion 6, D49):
       `docs/operations.md`. Verified: tests; throwaway stacks (old version as a separate
       project with data → new version → `restore` from the old volume mounted read-only →
       endpoints back, `tlsight_*` metrics, logo and favicon served, old header refused).
+- [x] About page and footer (About, GitHub, version, `© 2026 stepaahip`, MIT License, a
+      motto). Verified: `test_about_page_and_footer`, `test_footer_copyright_years_grow`;
+      headless Chrome.
+- [x] Upgrade step 1 names the old project (`-p ssl-monitor`): on the owner's host the new
+      branch was already checked out, so plain `docker compose exec/down` addressed the new
+      project and the old stack kept the subnets (`Pool overlaps`). No data was touched.
 - [ ] Owner's host: the upgrade steps from `docs/operations.md` on the real data.
 - [ ] Owner: rename the GitHub repository to `tlsight`, set the social preview image
       (`docs/assets/social-preview.png`), update the local `origin` URL.

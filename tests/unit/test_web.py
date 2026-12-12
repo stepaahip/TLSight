@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,8 @@ from tlsight.common import ipc
 from tlsight.common.clock import utc_now
 from tlsight.common.config import WebConfig, WorkerConfig
 from tlsight.common.db import connect_rw
-from tlsight.common.version import BuildInfo, __version__
+from tlsight.common.version import FIRST_YEAR, PROJECT_URL, BuildInfo, __version__
+from tlsight.web import app as app_module
 from tlsight.web import metrics
 from tlsight.web.app import create_app
 from tlsight.worker import store
@@ -532,3 +534,37 @@ def test_access_log_line(env, caplog):
     [line] = [r.getMessage() for r in caplog.records if r.name == "tlsight.access"]
     assert line.startswith('client=192.0.2.50 method=GET path="/api/endpoints" status=200')
     assert "secret" not in line
+
+
+def test_about_page_and_footer(env):
+    client, _, _ = env
+
+    about = client.get("/about")
+    index = client.get("/").get_data(as_text=True)
+
+    assert about.status_code == 200
+    html = about.get_data(as_text=True)
+    assert "TLS certificate expiry and trust monitor" in html
+    assert f'href="{PROJECT_URL}/blob/main/docs/operations.md"' in html
+    assert re.search(r"<script(?![^>]*\bsrc=)", html) is None
+    for page in (html, index):
+        assert '<a href="/about">About</a>' in page
+        assert f'<a href="{PROJECT_URL}" target="_blank" rel="noopener">GitHub ↗</a>' in page
+        assert f"© {FIRST_YEAR}" in page
+        assert f"v{__version__}" in page
+
+
+def test_about_requires_trusted_host(env):
+    client, _, _ = env
+
+    assert client.get("/about", headers={"Host": "evil.test"}).status_code == 400
+
+
+def test_footer_copyright_years_grow(env, monkeypatch):
+    client, _, _ = env
+    monkeypatch.setattr(app_module, "utc_now", lambda: datetime(FIRST_YEAR + 2, 1, 1, tzinfo=UTC))
+
+    html = client.get("/about").get_data(as_text=True)
+
+    en_dash = chr(0x2013)
+    assert f"© {FIRST_YEAR}{en_dash}{FIRST_YEAR + 2} stepaahip" in html

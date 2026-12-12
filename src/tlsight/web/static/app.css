@@ -165,3 +165,11 @@ a code { color: inherit; }
 .lines div { line-height: 1.4; }
 .clickable { cursor: pointer; }
 .clickable:hover td { background: #f1f3f5; }
+
+/* footer and about page */
+.page-footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--border);
+               text-align: center; line-height: 1.6; }
+.page-footer a { color: inherit; }
+.footer-motto { font-style: italic; }
+.about-list { margin: 0 0 .5rem; padding-left: 1.25rem; line-height: 1.6; }
+.about p { line-height: 1.6; }

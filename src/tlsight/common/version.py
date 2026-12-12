@@ -12,6 +12,10 @@ from dataclasses import dataclass
 
 __version__ = "0.4.0-dev"
 
+PROJECT_URL = "https://github.com/stepaahip/tlsight"
+COPYRIGHT_HOLDER = "stepaahip"
+FIRST_YEAR = 2026  # first commit; the footer shows FIRST_YEAR-<current year>
+
 
 @dataclass(frozen=True, slots=True)
 class BuildInfo:

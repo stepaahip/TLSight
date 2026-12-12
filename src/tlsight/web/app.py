@@ -21,7 +21,7 @@ from tlsight.common.clock import utc_now
 from tlsight.common.config import WebConfig, load_web_config
 from tlsight.common.db import connect_ro
 from tlsight.common.logs import ACCESS_LOGGER, log_startup, setup_access_log, setup_logging
-from tlsight.common.version import build_info
+from tlsight.common.version import COPYRIGHT_HOLDER, FIRST_YEAR, PROJECT_URL, build_info
 from tlsight.web import certfiles, csvfile, metrics, queries
 
 log = logging.getLogger("tlsight.web")
@@ -166,11 +166,24 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
 
     # -- pages and read API -------------------------------------------------------------
 
+    @app.context_processor
+    def footer_values() -> dict[str, str]:
+        year = utc_now().year
+        years = str(FIRST_YEAR) if year <= FIRST_YEAR else f"{FIRST_YEAR}\u2013{year}"  # en dash
+        return {
+            "app_version": build.display(),
+            "project_url": PROJECT_URL,
+            "copyright": f"© {years} {COPYRIGHT_HOLDER}",
+        }
+
+    @app.get("/about")
+    def about() -> str:
+        return render_template("about.html")
+
     @app.get("/")
     def index() -> str:
         return render_template(
             "index.html",
-            app_version=build.display(),
             import_max_rows=csvfile.IMPORT_MAX_ROWS,
             import_max_kib=csvfile.IMPORT_MAX_BYTES // 1024,
         )
@@ -205,9 +218,7 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
             ep = queries.endpoint(conn, endpoint_id)
         if ep is None:
             abort(404)
-        return render_template(
-            "endpoint.html", app_version=build.display(), endpoint_id=endpoint_id
-        )
+        return render_template("endpoint.html", endpoint_id=endpoint_id)
 
     @app.get("/api/endpoints/<int:endpoint_id>")
     def endpoint_detail(endpoint_id: int) -> Response | tuple[Response, int]:

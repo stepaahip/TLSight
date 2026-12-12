@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- About page (`/about`): what TLSight is for, what it does, links to the documentation on
+  GitHub. Footer on every page: About, GitHub, version, copyright, MIT License.
 - Copy-to-clipboard buttons: on the main page next to the address a check used (bold); on the
   endpoint page next to every IP address, the serial (hex and decimal) and every SHA-256.
 - "Metrics ↗" link in the header.

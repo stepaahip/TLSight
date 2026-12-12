@@ -73,9 +73,10 @@ project, so the new stack starts with an empty `tlsight_data` volume. The old da
 `ssl-monitor_data` until it is moved with `restore`:
 
 ```bash
-# 1. on the old version: a manual backup, then stop and remove the old containers
-docker compose exec worker python -m ssl_monitor.worker backup
-docker compose down                       # no -v: the old volumes stay
+# 1. the old stack, named explicitly (works with either version checked out):
+#    a manual backup, then stop and remove its containers and networks
+docker compose -p ssl-monitor exec worker python -m ssl_monitor.worker backup
+docker compose -p ssl-monitor down        # no -v: the old volumes stay
 
 # 2. the new version: builds tlsight-*:local and starts with an empty database
 git pull   # or: git checkout <the release tag>
@@ -87,6 +88,9 @@ docker compose run --rm --no-deps -v ssl-monitor_data:/old:ro worker \
   python -m tlsight.worker restore /old/app.db
 docker compose up -d
 ```
+
+If step 2 fails with `Pool overlaps with other one`, the old stack is still running: run
+step 1 as written (with `-p ssl-monitor`), then step 2 again.
 
 Check the endpoints, history and custom CAs in the UI. Then remove what the old project left:
 
