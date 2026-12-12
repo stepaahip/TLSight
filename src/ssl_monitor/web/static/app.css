@@ -35,6 +35,9 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fo
                gap: 1rem; margin-bottom: 1rem; }
 .page-header h1 { margin: 0; font-size: 1.75rem; font-weight: 500; }
 .header-side { display: flex; flex-direction: column; align-items: flex-end; gap: .25rem; }
+.header-main { display: flex; flex-direction: column; gap: .25rem; }
+#workerText:not(:empty)::before { content: " · "; }
+.card h3 + .section-help { margin: -.25rem 0 .5rem; }
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
         padding: 1rem; margin-bottom: 1rem; }
@@ -144,7 +147,7 @@ a code { color: inherit; }
 
 /* endpoint page (Phase 5) */
 .card h2 { margin: 0 0 .75rem; font-size: 1.25rem; font-weight: 500; }
-.card h3 { margin: 1rem 0 .5rem; font-size: 1rem; font-weight: 600; cursor: help; }
+.card h3 { margin: 1rem 0 .5rem; font-size: 1rem; font-weight: 600; }
 .facts { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1.5rem; margin: 0; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }

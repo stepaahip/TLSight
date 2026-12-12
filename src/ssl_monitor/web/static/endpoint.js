@@ -122,12 +122,18 @@ function renderChains(check) {
   $("chainsCard").hidden = !chains || (!chains.presented.length && !chains.verified.length);
   if (!chains) return;
   const sections = [
-    ["presented", "Presented by the server", "The certificates the server sent, in its order."],
-    ["verified", "Verified to a trusted root", "The chain built by the verifying handshake; empty when the certificate is not trusted."],
+    ["presented", "Presented by the server",
+      "The certificates exactly as the server sent them, in its order. Read without verification: "
+      + "they may include extra or missing intermediates and do not prove trust."],
+    ["verified", "Verified to a trusted root",
+      "The chain built by a separate verifying handshake, from the server certificate to a trusted "
+      + "root (the public CAs of the worker image, or the custom CA when set). Empty when the "
+      + "certificate is not trusted."],
   ];
   for (const [kind, title, help] of sections) {
     const chain = chains[kind];
-    box.append(el("h3", { title: help }, title));
+    box.append(el("h3", {}, title));
+    box.append(el("p", { class: "muted small section-help" }, help));
     if (!chain.length) {
       box.append(el("p", { class: "muted small" }, kind === "verified" ? "No verified chain." : "No certificates."));
       continue;

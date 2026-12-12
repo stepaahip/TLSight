@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The temporary "Send test email" button is removed; `POST /api/test-email` stays
   (`docs/operations.md`).
 - Only one worker may use a database (lock file `/data/worker.lock`); a second one exits.
+- Main page header: the endpoint count and the last cycle time are shown on one line under the
+  title (`Endpoints: N · Last cycle (UTC): ...`).
+- Endpoint page: the Chains card and its "Presented by the server" / "Verified to a trusted
+  root" sections carry a short explanation as text instead of a hover hint.
 - Breaking for metric consumers: the final series are documented in `docs/metrics.md`; the
   v0.1.x names (`ssl_cert_expiry_timestamp`, `ssl_cert_last_check_ok`, ...) are not exported.
 
