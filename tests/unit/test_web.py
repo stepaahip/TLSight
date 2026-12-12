@@ -584,6 +584,7 @@ def test_email_alerts_state_on_about_and_metrics(env, value, shown, metric):
     text = client.get("/metrics").get_data(as_text=True)
 
     assert re.search(rf'<dd id="emailAlerts">{shown}', about)
+    assert ("Please set <code>SMTP_*</code>" in about) == (value == 0)
     if metric is None:
         assert "tlsight_email_alerts_enabled" not in text
     else:
