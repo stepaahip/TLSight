@@ -159,8 +159,15 @@ function renderRow(ep, index) {
       type: "button", class: "btn btn-sm btn-outline", disabled: busy || !ep.enabled,
       title: ep.enabled ? null : "endpoint is disabled", onclick: () => runCheck(ep),
     }, "Run"),
-    el("button", { type: "button", class: "btn btn-sm btn-danger", disabled: busy, onclick: () => deleteEndpoint(ep) }, "Delete"),
-    busy ? el("span", { class: "working" }, pending.get(ep.id)) : null);
+    el("button", { type: "button", class: "btn btn-sm btn-danger", disabled: busy, onclick: () => deleteEndpoint(ep) }, "Delete"));
+
+  // The "working…" label goes under the control that started it, in a line every row
+  // reserves, so the columns never move.
+  const label = busy ? pending.get(ep.id) : "";
+  const isToggle = label === "enabling…" || label === "disabling…";
+  const withLabel = (control, shown) =>
+    el("div", { class: "cell-stack" }, control,
+      el("span", { class: "working", "aria-live": "polite" }, shown ? label : ""));
 
   return el("tr", { dataset: { id: ep.id }, class: ep.enabled ? "" : "row-off" },
     el("td", {}, String(index + 1)),
@@ -171,8 +178,8 @@ function renderRow(ep, index) {
     el("td", { class: "nowrap" }, fmtTs(ep.last_checked_at)),
     el("td", { class: "small" }, failed ? el("span", { class: "error-text" }, ep.last_error || "") : dnNode(ep.subject)),
     el("td", { class: "small" }, failed ? "" : dnNode(ep.issuer)),
-    el("td", {}, toggle),
-    el("td", {}, actions));
+    el("td", {}, withLabel(toggle, isToggle)),
+    el("td", {}, withLabel(actions, busy && !isToggle)));
 }
 
 function render() {

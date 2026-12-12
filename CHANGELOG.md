@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   title (`Endpoints: N · Last cycle (UTC): ...`).
 - Endpoint page: the Chains card and its "Presented by the server" / "Verified to a trusted
   root" sections carry a short explanation as text instead of a hover hint.
+- Main page: "checking…" / "deleting…" are shown under the Run and Delete buttons and
+  "enabling…" / "disabling…" under the On/Off switch, in a line every row reserves, so the
+  columns no longer move while an action runs.
 - Breaking for metric consumers: the final series are documented in `docs/metrics.md`; the
   v0.1.x names (`ssl_cert_expiry_timestamp`, `ssl_cert_last_check_ok`, ...) are not exported.
 
