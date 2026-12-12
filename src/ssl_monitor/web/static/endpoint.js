@@ -42,6 +42,14 @@ function lines(values) {
   return box;
 }
 
+function ipWithCopy(ip) {
+  return withCopy(ip, ip, "IP address");
+}
+
+function fpWithCopy(fp, shown) {
+  return withCopy(el("code", { class: "fp", title: fp }, shown), fp, "SHA-256");
+}
+
 function link(href, text) {
   return el("a", { class: "btn btn-outline btn-sm", href, download: true }, text);
 }
@@ -72,8 +80,8 @@ function renderSummary(check) {
     const t = (check.details && check.details.trust) || {};
     fact(dl, "Trust", trustNode(check.trust_status, t.reason, t.custom_ca));
   }
-  fact(dl, "Connected to", check.connected_ip);
-  fact(dl, "Resolved by DNS", check.resolved_ips ? lines(check.resolved_ips) : null);
+  fact(dl, "Connected to", check.connected_ip ? withCopy(check.connected_ip, check.connected_ip, "IP address") : null);
+  fact(dl, "Resolved by DNS", check.resolved_ips ? lines(check.resolved_ips.map(ipWithCopy)) : null);
 }
 
 function renderLeaf(check) {
@@ -88,9 +96,12 @@ function renderLeaf(check) {
   fact(dl, "Valid from (UTC)", fmtTs(d.not_before_utc));
   fact(dl, "Valid until (UTC)", fmtTs(d.not_after_utc));
   fact(dl, "SAN (DNS)", d.san_dns.length ? lines(d.san_dns) : null);
-  fact(dl, "SAN (IP)", d.san_ip.length ? lines(d.san_ip) : null);
-  fact(dl, "Serial", lines([`hex ${d.serial_hex}`, `dec ${d.serial_decimal}`]));
-  fact(dl, "SHA-256", el("code", { class: "fp" }, d.fingerprint_sha256));
+  fact(dl, "SAN (IP)", d.san_ip.length ? lines(d.san_ip.map(ipWithCopy)) : null);
+  fact(dl, "Serial", lines([
+    withCopy(`hex ${d.serial_hex}`, d.serial_hex, "serial (hex)"),
+    withCopy(`dec ${d.serial_decimal}`, d.serial_decimal, "serial (decimal)"),
+  ]));
+  fact(dl, "SHA-256", withCopy(el("code", { class: "fp" }, d.fingerprint_sha256), d.fingerprint_sha256, "SHA-256"));
   fact(dl, "Public key", [key.type, key.bits ? `${key.bits} bits` : null, key.curve].filter(Boolean).join(", "));
   fact(dl, "Signature", `${d.signature_algorithm_name || d.signature_algorithm_oid}` +
     (d.signature_hash ? ` (${d.signature_hash})` : ""));
@@ -105,7 +116,7 @@ function chainTable(check, kind, chain) {
     el("td", { class: "small" }, dnNode(c.subject)),
     el("td", { class: "small" }, dnNode(c.issuer)),
     el("td", { class: "nowrap" }, fmtTs(c.not_after_utc)),
-    el("td", {}, el("code", { class: "fp", title: c.fingerprint_sha256 }, c.fingerprint_sha256.slice(0, 16) + "…")),
+    el("td", { class: "nowrap" }, fpWithCopy(c.fingerprint_sha256, c.fingerprint_sha256.slice(0, 16) + "…")),
     el("td", { class: "nowrap" },
       link(`${base(check)}/certs/${c.fingerprint_sha256}.pem`, "PEM"), " ",
       link(`${base(check)}/certs/${c.fingerprint_sha256}.cer`, "DER"))));
@@ -158,8 +169,8 @@ function historyRow(c) {
     el("td", {}, c.ok ? "ok" : el("span", { class: "error-text", title: c.error }, "⚠ failed")),
     el("td", {}, c.days_left === null ? "" : String(c.days_left)),
     el("td", {}, trust),
-    el("td", {}, c.fingerprint_sha256 ? el("code", { class: "fp", title: c.fingerprint_sha256 }, c.fingerprint_sha256.slice(0, 8)) : ""),
-    el("td", { class: "nowrap" }, c.connected_ip || ""));
+    el("td", { class: "nowrap" }, c.fingerprint_sha256 ? fpWithCopy(c.fingerprint_sha256, c.fingerprint_sha256.slice(0, 8)) : ""),
+    el("td", { class: "nowrap" }, c.connected_ip ? ipWithCopy(c.connected_ip) : ""));
 }
 
 function renderCustomCa() {
@@ -177,7 +188,7 @@ function renderCustomCa() {
       el("td", { class: "small" }, dnNode(c.subject)),
       el("td", { class: "small" }, dnNode(c.issuer)),
       el("td", { class: "nowrap" }, fmtTs(c.not_after_utc)),
-      el("td", {}, el("code", { class: "fp", title: c.fingerprint_sha256 }, c.fingerprint_sha256.slice(0, 16) + "…")),
+      el("td", { class: "nowrap" }, fpWithCopy(c.fingerprint_sha256, c.fingerprint_sha256.slice(0, 16) + "…")),
       el("td", {}, link(`/endpoints/${ENDPOINT_ID}/ca/${c.fingerprint_sha256}.pem`, "PEM"))))))));
 }
 
@@ -232,7 +243,7 @@ async function refresh() {
 // Connect IP: shown only for endpoints added with one; empty removes it (DNS again).
 function connectIpNode() {
   if (!editingIp) {
-    return el("span", {}, el("code", {}, endpoint.connect_ip), " ",
+    return el("span", {}, withCopy(el("code", {}, endpoint.connect_ip), endpoint.connect_ip, "IP address"), " ",
       el("button", { type: "button", class: "btn btn-outline btn-sm", id: "ipEditBtn",
         onclick: () => { editingIp = true; renderSummary(shownCheck); $("ipEdit").focus(); } }, "Edit Connect IP"));
   }

@@ -86,7 +86,9 @@ function ipCell(ep) {
   const box = el("div", { class: "ips", title: `Resolved by DNS:\n${ips.join("\n")}` });
   ips.slice(0, MAX_IPS_SHOWN).forEach((ip) => {
     const used = ip === ep.connected_ip;
-    box.append(el("span", { class: used ? "used" : "", title: used ? "checked via this address" : null }, ip));
+    box.append(used
+      ? el("span", { class: "used" }, el("span", { title: "checked via this address" }, ip), copyButton(ip, "IP address"))
+      : el("span", {}, ip));
   });
   if (ips.length > MAX_IPS_SHOWN) {
     box.append(el("span", { class: "more", title: ips.join("\n") }, `+${ips.length - MAX_IPS_SHOWN}`));

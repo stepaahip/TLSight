@@ -20,6 +20,46 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
+// -- copy to clipboard -----------------------------------------------------------------
+
+// The Clipboard API needs a secure context (https or localhost); elsewhere the legacy
+// execCommand path is used.
+async function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const area = el("textarea", { class: "copy-buffer", readonly: true });
+  area.value = text;
+  document.body.append(area);
+  area.select();
+  const ok = document.execCommand("copy");
+  area.remove();
+  if (!ok) throw new Error("copy failed");
+}
+
+function copyButton(text, what = "value") {
+  const label = `Copy ${what}`;
+  const btn = el("button", { type: "button", class: "copy-btn", title: label, "aria-label": label }, "⧉");
+  btn.addEventListener("click", async (event) => {
+    event.stopPropagation();  // rows with a click handler must not react
+    try {
+      await copyText(text);
+      btn.textContent = "✓";
+      btn.classList.add("copied");
+    } catch (e) {
+      btn.textContent = "✗";
+    }
+    setTimeout(() => { btn.textContent = "⧉"; btn.classList.remove("copied"); }, 1500);
+  });
+  return btn;
+}
+
+// A value followed by its copy button.
+function withCopy(node, text, what) {
+  return el("span", { class: "with-copy" }, node, copyButton(text, what));
+}
+
 // -- messages --------------------------------------------------------------------------
 
 // Messages close by themselves: successes after 5 s, errors after 15 s.

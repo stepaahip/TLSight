@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Copy-to-clipboard buttons: on the main page next to the address a check used (bold); on the
+  endpoint page next to every IP address, the serial (hex and decimal) and every SHA-256.
 - "Metrics ↗" link in the header.
 - Metrics `ssl_cert_trusted`, `ssl_monitor_alerts{status}` and
   `ssl_monitor_build_info{component="worker"}`; `docs/metrics.md` with all series and example
