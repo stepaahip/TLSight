@@ -242,13 +242,20 @@ def mark_alert(
     )
 
 
-def record_start(conn: sqlite3.Connection, now: str, version: str, commit: str | None) -> None:
+def record_start(
+    conn: sqlite3.Connection,
+    now: str,
+    version: str,
+    commit: str | None,
+    email_alerts: bool | None = None,
+) -> None:
     conn.execute(
-        "INSERT INTO worker_status (id, started_at, heartbeat_at, version, commit_sha)"
-        " VALUES (1, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET started_at = excluded.started_at,"
-        " heartbeat_at = excluded.heartbeat_at, version = excluded.version,"
-        " commit_sha = excluded.commit_sha",
-        (now, now, version, commit),
+        "INSERT INTO worker_status (id, started_at, heartbeat_at, version, commit_sha,"
+        " email_alerts) VALUES (1, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET"
+        " started_at = excluded.started_at, heartbeat_at = excluded.heartbeat_at,"
+        " version = excluded.version, commit_sha = excluded.commit_sha,"
+        " email_alerts = excluded.email_alerts",
+        (now, now, version, commit, None if email_alerts is None else int(email_alerts)),
     )
 
 

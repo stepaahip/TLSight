@@ -60,6 +60,7 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D48 (2026-12-11) | Follow-ups before `v0.3.0`: a custom CA can be chosen in the Add form and is stored with the new endpoint before its first check (a duplicate keeps its own CA; a bad file adds nothing); an endpoint added with a connect IP gets "Edit Connect IP" on its page (change or remove; same id, history and alert state); "SSL Expiry Monitor" links to the main page on every page; "Top" button on the endpoint page. Endpoint groups go to Phase 9 | Owner feedback on the custom CA build |
 | D49 (2026-12-11) | Batch 3 (Phases 6, 7): alert delivery is retried at the end of every cycle and every 5 minutes for 24 h after the alert was queued, then `failed` with an ERROR (instead of 5 attempts). The "Send test email" button is removed (API `POST /api/test-email` stays, docs/operations.md); a "Metrics ↗" link takes its place. Alerts are verified end to end with a local TLS server and a local SMTP server (pytest), the owner's host checks the real email and `--force-recreate`. Manual backup and restore are worker commands (`backup`, `restore FILE`), documented and tested; automatic scheduled backups stay in Phase 9 | Owner answers for batch 3 |
 | D50 (2026-12-11) | Name **TLSight**, tagline "TLS certificate expiry and trust monitor" (SSL is the obsolete protocol name; CertWatch, CertScope, CertLens, CertPulse, TLScope and similar names are taken). Logo B (shield + lens with an eye, the pupil is the green status dot). Package `tlsight`, Compose project and images `tlsight`, metrics `ssl_monitor_*` → `tlsight_*` while `ssl_cert_*` stay (domain term, as in blackbox exporter `probe_ssl_*`), email prefix `[TLSight]`. Data moves to the new volume with `restore` (`docs/operations.md`). Before `v1.0.0`, so the breaking changes go into one release | Owner decision; small follow-ups decided by the assistant |
+| D51 (2026-12-11) | Batch 4 (Phase 8) modelled on the public docker-status-page: `docker-compose.yml` + `docker-compose.dev.yml`, `release.yml` with per-platform builds, SonarQube Cloud job, Dependabot. The repository and its packages stay private until a release candidate, then become public; until then images are not signed (CLAUDE.md exceptions) and arm64 is built with QEMU (native arm64 runners once public). Email is optional: `EMAIL_ALERTS=on|off`, the `secrets/` directory is mounted instead of a Compose secret (which would require the file even without email), alerts are not queued while off. MVP criterion 1 stays "10–15 endpoints" | Owner decisions; mount instead of `COMPOSE_FILE` override chosen by the assistant (owner rejected the override) |
 | D29 (2026-12-08) | Basic target policy moves from Phase 4 into Phase 2 step 2c: ports `ALLOWED_PORTS` (443, 8443), loopback/link-local/multicast/reserved always denied, private ranges denied except `ALLOWED_PRIVATE_NETWORKS` (D23). DNS is resolved fresh on **every** check; the worker connects to the address it has just validated (no second lookup), so DNS changes are followed | Without it the worker would be an open SSRF proxy once it is the only component with network |
 | D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
@@ -501,14 +502,36 @@ Backup and restore (MVP criterion 6, D49):
 
 ## Phase 8 — Release pipeline → v1.0.0 (MVP)
 
-- [ ] `release.yml` on tag `vX.Y.Z`: verify (SemVer, on `main`, CHANGELOG section, Compose uses
-      the version) → reuse `ci.yml` via `workflow_call` → build per platform (amd64, arm64),
-      Trivy before push → push to GHCR with `--sbom=true` → `cosign sign --yes image@digest`
-      (keyless, `id-token: write`) → GitHub Release with notes, digests, `cosign verify` example,
-      assets `docker-compose.yml` + `.env.example`.
-- [ ] Tags: exact version; final releases also `X.Y` and `latest`; `-rc.N` only exact.
-- [ ] Protected release tags (if the plan allows; otherwise documented).
-- [ ] `docs/releasing.md`.
+- [~] `release.yml` on tag `vX.Y.Z` (modelled on docker-status-page, D51): verify (SemVer, on
+      `main`, code version, CHANGELOG section, Compose uses the version) → `ci.yml` via
+      `workflow_call` → build per component and platform (amd64; arm64 native when public, QEMU
+      while private), Trivy before push, push by digest with `--sbom=true` → join, tag, cosign
+      (keyless, public repository only) → GitHub Release with notes, digests, assets
+      `docker-compose.yml` + `env.example`. Written and checked with actionlint (+shellcheck);
+      verified for real only by `v1.0.0-rc.1`.
+- [~] Tags: exact version; final releases also `X.Y` and `latest`; `-rc.N` only exact.
+- [x] Protected release tags: not available for a private repository on GitHub Free; documented
+      in `docs/releasing.md` and CLAUDE.md exceptions; rulesets at "Going public".
+- [x] `docs/releasing.md` (pipeline, steps, private packages, Going public).
+- [x] Compose split: `docker-compose.yml` pulls `ghcr.io/stepaahip/tlsight/<component>:X.Y.Z`,
+      `docker-compose.dev.yml` builds `tlsight-<component>:local`. Verified: `docker compose
+      config -q` for both; throwaway stack with the dev file.
+- [x] CI: SonarQube Cloud job (skipped without `SONAR_TOKEN`), coverage XML, Trivy SARIF to Code
+      scanning when public, release-safe concurrency; Dependabot: Dockerfiles in `docker/` and
+      `docker/edge/` (were not covered), HAProxy held at 3.4 LTS, own images skipped. Verified:
+      actionlint.
+- [x] Optional email (D51): `EMAIL_ALERTS=on|off`, no Compose secret (the `secrets/` directory
+      is mounted, so no file is needed without email), alerts not queued while off (state still
+      advances), state on About and in `/metrics`, password file checked at startup. Verified:
+      `test_email_alerts_off_queue_nothing_but_keep_the_state`,
+      `test_unusable_smtp_password_file_is_reported_at_startup`, `test_email_alerts_switch`,
+      `test_email_alerts_state_on_about_and_metrics`; throwaway stack without `secrets/`.
+- [x] web: Gunicorn control socket disabled (ERROR line at every start on the read-only root).
+- [x] Owner's host: email on (About, test email, logs), then `EMAIL_ALERTS=off` (About shows
+      off; the hint moved to its own line after the owner's feedback). Confirmed 2026-12-11.
+- [ ] `v1.0.0-rc.1` (private): the pipeline end to end; pull on the owner's host.
+- [ ] Before each release tag: the owner rereads the documentation and READMEs.
+- [ ] Going public at a release candidate (`docs/releasing.md`), then a signed rc.
 - [ ] MVP criteria (below) all verified → `v1.0.0`.
 
 ## Phase 9 — After MVP

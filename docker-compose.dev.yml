@@ -1,0 +1,39 @@
+# Development: build the images from this checkout instead of pulling the released ones.
+#
+#   GIT_COMMIT=$(git rev-parse --short HEAD) docker compose \
+#     -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+#
+# Or once in .env:  COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml
+# and then `GIT_COMMIT=$(git rev-parse --short HEAD) docker compose up -d --build`.
+#
+# `image` replaces the published name, so a local build never overwrites a released tag.
+
+x-build-args: &build-args
+  # Shown next to the version in the UI, /metrics and the first log line
+  GIT_COMMIT: ${GIT_COMMIT:-}
+  BUILD_DATE: ${BUILD_DATE:-}
+
+services:
+  edge:
+    image: tlsight-edge:local
+    build:
+      context: .
+      dockerfile: docker/edge/Dockerfile
+      args: *build-args
+
+  web:
+    image: tlsight-web:local
+    build:
+      context: .
+      dockerfile: docker/web.Dockerfile
+      args: *build-args
+
+  worker:
+    image: tlsight-worker:local
+    build:
+      context: .
+      dockerfile: docker/worker.Dockerfile
+      args: *build-args
+
+  sqlite:
+    image: tlsight-web:local

@@ -178,7 +178,10 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
 
     @app.get("/about")
     def about() -> str:
-        return render_template("about.html")
+        with connect_ro(config.db_path) as conn:
+            status = queries.worker_status(conn)
+        email = status.get("email_alerts") if status else None
+        return render_template("about.html", email_alerts=email)
 
     @app.get("/")
     def index() -> str:

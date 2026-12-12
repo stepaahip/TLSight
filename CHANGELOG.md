@@ -6,6 +6,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Release pipeline (`.github/workflows/release.yml`, `docs/releasing.md`): on a tag `vX.Y.Z`
+  the CI runs again, the images are built for amd64 and arm64, scanned with Trivy before they
+  are pushed, published to GitHub Container Registry with an SBOM, and a GitHub Release with
+  `docker-compose.yml` and `env.example` is created. Images are signed with cosign once the
+  repository is public.
+- `docker-compose.dev.yml`: builds the images from a checkout with local names.
+- `EMAIL_ALERTS=on|off`: pause alert emails without removing the SMTP settings. The state is on
+  the About page and in `/metrics` (`tlsight_email_alerts_enabled`).
+- The worker checks at startup that the SMTP password file is readable (WARNING
+  `event=smtp_password_unusable`), not only at the first alert.
+- SonarQube Cloud job in CI (runs once `SONAR_TOKEN` is set) and Trivy results to Code scanning
+  (once the repository is public).
+
+### Changed
+
+- Email alerts are optional: without SMTP settings nothing else is needed, alerts are not
+  queued (INFO `event=alert_skipped`, was: an ERROR and a `failed` alert each time), and
+  switching emails on later does not send what happened meanwhile.
+- Upgrade notes:
+  - `docker-compose.yml` now pulls the released images; to keep building from a checkout put
+    `COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml` into `.env`;
+  - the worker mounts the directory `secrets/` instead of a Compose secret, so it must be
+    readable by UID 10001: `sudo chown 10001:"$(id -g)" secrets && sudo chmod 2750 secrets`
+    (only if you use an SMTP password).
+- Dependabot also updates the base images in `docker/` and `docker/edge/` (the old setting
+  looked only at the repository root) and holds HAProxy at the 3.4 LTS branch.
+
+### Fixed
+
+- web logged `Control server error: Read-only file system` at every start (Gunicorn's control
+  socket, now disabled).
+
 ## [0.4.0] - 2026-12-11
 
 ### Added

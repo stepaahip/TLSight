@@ -4,9 +4,10 @@
 #   worker ── egress                       worker: the only DB writer, network user, mailer
 #   web ⇄ worker only through request files on the `ipc` volume.
 #
-# Before the first start (once, on the host):
+# Released images from GitHub Container Registry; to build from a checkout instead, add
+# docker-compose.dev.yml (see that file). Before the first start (once, on the host):
 #   sudo install -d -o 10001 -g "$(id -g)" -m 2750 logs/web logs/worker
-#   secrets/smtp_password: see docs/configuration.md (may be empty without SMTP)
+# Email alerts are optional (docs/configuration.md): without SMTP_* nothing else is needed.
 # After changing .env: `docker compose up -d` (recreate), not `restart`.
 name: tlsight
 
@@ -25,19 +26,10 @@ x-hardening: &hardening
       max-size: 10m
       max-file: "3"
 
-x-build-args: &build-args
-  # Shown next to the version: GIT_COMMIT=$(git rev-parse --short HEAD) docker compose build
-  GIT_COMMIT: ${GIT_COMMIT:-}
-  BUILD_DATE: ${BUILD_DATE:-}
-
 services:
   edge:
     <<: *hardening
-    build:
-      context: .
-      dockerfile: docker/edge/Dockerfile
-      args: *build-args
-    image: tlsight-edge:local
+    image: ghcr.io/stepaahip/tlsight/edge:1.0.0-rc.1
     ports:
       # Localhost only: no authentication yet (roadmap D2).
       - "127.0.0.1:${APP_PORT:-8080}:8080"
@@ -48,11 +40,7 @@ services:
 
   web:
     <<: *hardening
-    build:
-      context: .
-      dockerfile: docker/web.Dockerfile
-      args: *build-args
-    image: tlsight-web:local
+    image: ghcr.io/stepaahip/tlsight/web:1.0.0-rc.1
     environment:
       # Host names the UI is opened with; keep localhost (health checks use it).
       TRUSTED_HOSTS: ${TRUSTED_HOSTS:-localhost,127.0.0.1,[::1]}
@@ -68,11 +56,7 @@ services:
 
   worker:
     <<: *hardening
-    build:
-      context: .
-      dockerfile: docker/worker.Dockerfile
-      args: *build-args
-    image: tlsight-worker:local
+    image: ghcr.io/stepaahip/tlsight/worker:1.0.0-rc.1
     environment:
       CHECK_INTERVAL_SECONDS: ${CHECK_INTERVAL_SECONDS:-43200}
       CHECK_RETENTION_DAYS: ${CHECK_RETENTION_DAYS:-365}
@@ -83,6 +67,7 @@ services:
       MAX_ENDPOINTS: ${MAX_ENDPOINTS:-1000}
       ALERT_THRESHOLDS_DAYS: ${ALERT_THRESHOLDS_DAYS:-30,14,7,1}
       ALERT_ERROR_AFTER_FAILURES: ${ALERT_ERROR_AFTER_FAILURES:-3}
+      EMAIL_ALERTS: ${EMAIL_ALERTS:-on}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_TLS: ${SMTP_TLS:-starttls}
@@ -90,17 +75,19 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       ALERT_TO: ${ALERT_TO:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-    secrets: [smtp_password]
     volumes:
       - data:/data
       - ipc:/ipc
       - ./logs/worker:/logs
+      # Optional SMTP password file secrets/smtp_password (only when SMTP_USER is set).
+      # Docker creates an empty secrets/ when it is missing, so email stays optional.
+      - ./secrets:/run/secrets:ro
     networks: [egress]
 
   # Read-only DB shell: docker compose --profile tools run --rm sqlite
   sqlite:
     profiles: [tools]
-    image: tlsight-web:local
+    image: ghcr.io/stepaahip/tlsight/web:1.0.0-rc.1
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -126,7 +113,3 @@ networks:
 volumes:
   data:
   ipc:
-
-secrets:
-  smtp_password:
-    file: ./secrets/smtp_password

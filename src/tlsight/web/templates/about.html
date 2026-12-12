@@ -45,6 +45,17 @@
   </section>
 
   <section class="card">
+    <h2>This installation</h2>
+    <dl class="facts">
+      <dt>Version</dt><dd>{{ app_version }}</dd>
+      <dt>Email alerts</dt>
+      <dd id="emailAlerts">{% if email_alerts is none %}unknown (the worker has not reported yet){% elif email_alerts %}on{% else %}off
+        <div class="muted small">Please set <code>SMTP_*</code> and <code>EMAIL_ALERTS=on</code>
+          (<a href="{{ project_url }}/blob/main/docs/configuration.md" target="_blank" rel="noopener">configuration ↗</a>)</div>{% endif %}</dd>
+    </dl>
+  </section>
+
+  <section class="card">
     <h2>Documentation</h2>
     <ul class="about-list">
       <li><a href="{{ project_url }}#readme" target="_blank" rel="noopener">README ↗</a>: setup and current state</li>

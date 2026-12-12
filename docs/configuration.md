@@ -53,15 +53,21 @@ Web has no SMTP, network or secret settings by design.
 | `ALERT_THRESHOLDS_DAYS` | `30,14,7,1` | days before expiry (D16) |
 | `ALERT_ERROR_AFTER_FAILURES` | `3` | consecutive failed checks before the `error` state (shown in the UI and metrics; no email, D45) |
 
-### SMTP
+### Email alerts (optional)
+
+Email alerts are off until `SMTP_HOST`, `SMTP_FROM` and `ALERT_TO` are set; nothing else is
+needed to run TLSight without them. While they are off, alerts are not queued (INFO
+`event=alert_skipped`), and switching them on later does not send what happened meanwhile.
+The state is shown on the About page and as `tlsight_email_alerts_enabled` in `/metrics`.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `SMTP_HOST` | unset | unset → no email (WARNING at startup) |
+| `EMAIL_ALERTS` | `on` | `off` pauses alert emails and keeps the SMTP settings; the test email still works |
+| `SMTP_HOST` | unset | unset → no alert emails (INFO `event=email_alerts state=off` at startup) |
 | `SMTP_PORT` | `587` | |
 | `SMTP_TLS` | `starttls` | `starttls` (587), `ssl` (465), `none` (**WARNING**: clear text) |
-| `SMTP_USER` | unset | login is skipped when unset; when set, an empty password file is an error |
-| `SMTP_PASSWORD_FILE` | `/run/secrets/smtp_password` | Docker secret file; read by the worker only, when sending |
+| `SMTP_USER` | unset | login is skipped when unset (no password file needed); when set, the password file must be readable (WARNING `event=smtp_password_unusable` at startup otherwise) |
+| `SMTP_PASSWORD_FILE` | `/run/secrets/smtp_password` | `secrets/smtp_password` on the host, mounted read-only into the worker only; read when sending |
 | `SMTP_FROM` | unset | required with `SMTP_HOST` |
 | `ALERT_TO` | unset | comma-separated recipients; required with `SMTP_HOST` |
 | `SMTP_TIMEOUT_SECONDS` | `15` | |
@@ -77,24 +83,31 @@ and an App Password in `secrets/smtp_password` (not the account password).
 | `APP_SUBNET` | `192.168.250.0/24` | internal `app` network (edge and web) |
 | `FRONTEND_SUBNET` | `192.168.251.0/24` | edge's network for the published port |
 | `EGRESS_SUBNET` | `192.168.252.0/24` | worker's outbound network |
-| `GIT_COMMIT`, `BUILD_DATE` | empty | build arguments: `GIT_COMMIT=$(git rev-parse --short HEAD) BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ) docker compose up -d --build` |
+| `GIT_COMMIT`, `BUILD_DATE` | empty | build arguments of `docker-compose.dev.yml` (local builds, `docs/development.md`) |
+| `COMPOSE_FILE` | unset | e.g. `docker-compose.yml:docker-compose.dev.yml` to build from a checkout by default |
 
 ## Host preparation (once)
 
 Containers run as UID 10001 (edge: image user). Bind mounts keep host ownership, so the log
-directories and the secret file must belong to UID 10001; your group keeps read access
-(setgid on the directories), so logs are readable without sudo.
+directories (and the secret directory, if used) must belong to UID 10001; your group keeps read
+access (setgid on the directories), so logs are readable without sudo.
 
 ```bash
 # log directories: owner 10001, your group, new files inherit the group
 sudo install -d -o 10001 -g "$(id -g)" -m 2750 logs/web logs/worker
-
-# SMTP password (Gmail: an App Password, not the account password); not echoed, not in history
-install -d -m 0700 secrets
-( umask 077; read -rsp 'SMTP password: ' p; printf '%s' "$p" > secrets/smtp_password ); echo
-sudo chown 10001:"$(id -g)" secrets/smtp_password && sudo chmod 0440 secrets/smtp_password
 ```
 
-Without SMTP create an empty file the same way (`: > secrets/smtp_password`): Compose needs the
-file to exist. To replace the password: `sudo rm secrets/smtp_password`, repeat the commands,
-then `docker compose up -d --force-recreate worker`.
+Only for email through a server that needs a login (`SMTP_USER`; Gmail: an App Password, not the
+account password). The password is not echoed and does not go into the shell history:
+
+```bash
+sudo install -d -o 10001 -g "$(id -g)" -m 2750 secrets   # sudo asks here, not while you type
+( umask 077; read -rsp 'SMTP password: ' p; printf '%s' "$p" | sudo tee secrets/smtp_password >/dev/null ); echo
+sudo chown 10001:"$(id -g)" secrets/smtp_password && sudo chmod 0440 secrets/smtp_password
+docker compose up -d --force-recreate worker
+```
+
+The whole `secrets/` directory is mounted read-only into the worker only. Without it Docker
+creates an empty `secrets/` owned by root at the first start; that is harmless (remove it with
+`rmdir secrets` before creating your own). To replace the password: repeat the last three
+commands.

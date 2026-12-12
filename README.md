@@ -63,16 +63,21 @@ Details: [docs/architecture.md](docs/architecture.md).
 
 ## Quick start
 
-Requirements: Docker with Compose v2.
+Requirements: Docker with Compose v2. Released images (amd64, arm64) come from GitHub
+Container Registry; the source code is not needed. Download `docker-compose.yml` and
+`env.example` from the [latest release](https://github.com/stepaahip/tlsight/releases), then:
 
 ```bash
-cp .env.example .env && chmod 600 .env    # edit values; never commit .env
-# once: log directories and the SMTP password file for UID 10001, see docs/configuration.md
+mv env.example .env && chmod 600 .env     # edit values; never commit .env
+# once: log directories for UID 10001 (docs/configuration.md)
 sudo install -d -o 10001 -g "$(id -g)" -m 2750 logs/web logs/worker
 docker compose config -q                  # check the configuration
-GIT_COMMIT=$(git rev-parse --short HEAD) docker compose up -d --build
+docker compose up -d
 docker compose ps                         # edge, web and worker should be healthy
 ```
+
+Email alerts are optional (SMTP settings in `.env`, docs/configuration.md). To build from a
+checkout instead: `docker-compose.dev.yml`, see [docs/development.md](docs/development.md).
 
 Open <http://127.0.0.1:8080>.
 
@@ -90,6 +95,7 @@ docker compose --profile tools run --rm sqlite   # read-only SQL shell
 | [docs/roadmap.md](docs/roadmap.md) | Development plan and status |
 | [docs/legacy-notes.md](docs/legacy-notes.md) | What the v0.1.x code actually does (input for migrations) |
 | [docs/configuration.md](docs/configuration.md) | Environment variables and secrets |
+| [docs/releasing.md](docs/releasing.md) | Release pipeline and steps, going public |
 | [docs/operations.md](docs/operations.md) | Test email, alert delivery, backup and restore, upgrade from `ssl-monitor` |
 | [docs/metrics.md](docs/metrics.md) | Prometheus series and example alert rules |
 | [docs/development.md](docs/development.md) | Local setup, tests, dependency updates |

@@ -64,7 +64,7 @@ Starlette + Uvicorn would mean a rewrite without a security gain for this size.
 | `ports` | `127.0.0.1:${APP_PORT:-8080}:8080` | – | – |
 | `networks` | `frontend`, `app` | `app` (internal) | `egress` |
 | volumes | – | `data:/data:ro`, `ipc:/ipc`, `./logs/web:/logs` | `data:/data`, `ipc:/ipc`, `./logs/worker:/logs` |
-| `secrets` | – | – | `smtp_password` |
+| secret files | – | – | `./secrets:/run/secrets:ro` (optional `smtp_password`) |
 | healthcheck | `GET /edge-health` (HAProxy `monitor-uri`, edge itself) | `GET /health` (Python `http.client`, `Host: localhost`) | heartbeat file age in `/tmp` (< 120 s) |
 | `depends_on` | web healthy | worker healthy (schema migrated) | – |
 
@@ -74,9 +74,9 @@ Compose passes the same values to the worker as `DOCKER_SUBNETS` (§6).
 
 Common: fixed project `name: tlsight`, `restart: unless-stopped`, `stop_grace_period: 30s`,
 logging `json-file` with `max-size: 10m`, `max-file: 3`. Base images pinned by tag + digest.
-Until images are published (Phase 8) `docker-compose.yml` builds them locally (`build:`, image
-names `tlsight-<component>:local`); a published-image file and `docker-compose.dev.yml`
-with `build:` come with Phase 8. `sqlite` tool service in `profiles: [tools]`: web image,
+`docker-compose.yml` uses the released images `ghcr.io/stepaahip/tlsight/<component>:X.Y.Z`
+(multi-arch, `docs/releasing.md`); `docker-compose.dev.yml` adds `build:` with local image names
+`tlsight-<component>:local`, so a local build never replaces a released tag. `sqlite` tool service in `profiles: [tools]`: web image,
 `python -m sqlite3`, DB mounted `:ro`, `network_mode: none`.
 
 edge is attached to `frontend` only because Docker cannot publish a port from an internal
@@ -88,7 +88,7 @@ web re-resolved through Docker DNS after a recreate; logs to stdout only denied 
 errors (`option dontlog-normal`), web logs every request in `access.log`.
 
 `web` and `worker` share UID `10001` because they share the `ipc` volume. Host directories
-mounted into them (`./logs/*`, the secret file) must be readable or writable by UID 10001:
+mounted into them (`./logs/*`, `./secrets`) must be readable or writable by UID 10001:
 bind mounts keep host ownership (see §11 and `docs/configuration.md`).
 
 ## 5. Request-file protocol (web → worker)
@@ -304,6 +304,11 @@ Write volume is tiny, so WAL gives no benefit here.
 States: `ok` → `expiring(threshold)` → `expired`; `error` after `ALERT_ERROR_AFTER_FAILURES`
 (default 3) consecutive failed checks.
 
+Email is optional: alerts are queued only while the worker sends alert emails
+(`EMAIL_ALERTS=on` and SMTP set; reported in `worker_status.email_alerts`, migration 004).
+Otherwise the state machine still advances and the event is logged as `alert_skipped`, so
+switching emails on later never sends what happened while they were off.
+
 - An alert is sent on entering a worse state or a lower threshold (30 → 14 → 7 → 1), once.
   Thresholds use crossing semantics: the lowest threshold `>= days_left` that was not yet alerted
   for this certificate fires, even if no check ran on the exact day. Several thresholds crossed
@@ -330,8 +335,10 @@ States: `ok` → `expiring(threshold)` → `expired`; `error` after `ALERT_ERROR
 
 ## 10. Secrets and configuration
 
-- SMTP password from a Docker secret file (`SMTP_PASSWORD_FILE=/run/secrets/smtp_password`),
-  read by the worker only. It is not stored in the database, so `FERNET_KEY` is no longer needed.
+- SMTP password from a secret file (`SMTP_PASSWORD_FILE=/run/secrets/smtp_password`; the host
+  directory `secrets/` is mounted read-only into the worker only, so it is optional: a Compose
+  `secrets:` entry would require the file even without email). Read by the worker only, when
+  sending; its readability is checked at startup (`smtp_password_unusable`). It is not stored in the database, so `FERNET_KEY` is no longer needed.
   The legacy `settings` table (Fernet-encrypted password) does not exist in the new schema.
 - Other SMTP settings (host, port, TLS mode, user, from, recipients) from environment variables.
 - Logs, API responses and request/result files never contain secrets. Values whose names look
@@ -358,7 +365,8 @@ States: `ok` → `expiring(threshold)` → `expired`; `error` after `ALERT_ERROR
   (`install -d -o 10001 -g "$(id -g)" -m 2750 logs/web logs/worker`). If they are missing or not
   writable, the component logs an ERROR to stdout and exits (fail fast, no silent stdout-only mode).
 - First log line: component, version, commit, build date.
-- Business events (one line each, `event=...`): `check_result`, `alert_queued`, `alert_sent`,
+- Business events (one line each, `event=...`): `check_result`, `email_alerts` (on/off and why,
+  at start), `smtp_password_unusable`, `alert_queued`, `alert_skipped`, `alert_sent`,
   `alert_send_failed` (WARNING, ERROR when given up), `endpoint_added` / `endpoint_updated` /
   `endpoint_deleted` / `endpoint_connect_ip_set` / `endpoint_ca_set` / `endpoint_ca_cleared` /
   `endpoints_imported`, `request_rejected` with the reason, `test_email_sent` /

@@ -568,3 +568,24 @@ def test_footer_copyright_years_grow(env, monkeypatch):
 
     en_dash = chr(0x2013)
     assert f"© {FIRST_YEAR}{en_dash}{FIRST_YEAR + 2} stepaahip" in html
+
+
+@pytest.mark.parametrize(
+    ("value", "shown", "metric"), [(1, "on", 1), (0, "off", 0), (None, "unknown", None)]
+)
+def test_email_alerts_state_on_about_and_metrics(env, value, shown, metric):
+    client, db, _ = env
+    with connect_rw(db) as conn:
+        store.record_start(
+            conn, "2026-12-10T00:00:00Z", "0.2.0-dev", None, None if value is None else bool(value)
+        )
+
+    about = client.get("/about").get_data(as_text=True)
+    text = client.get("/metrics").get_data(as_text=True)
+
+    assert re.search(rf'<dd id="emailAlerts">{shown}', about)
+    assert ("Please set <code>SMTP_*</code>" in about) == (value == 0)
+    if metric is None:
+        assert "tlsight_email_alerts_enabled" not in text
+    else:
+        assert f"tlsight_email_alerts_enabled {metric}" in text
