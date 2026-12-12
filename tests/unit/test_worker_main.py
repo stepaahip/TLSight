@@ -1,5 +1,6 @@
 import sqlite3
 import threading
+from contextlib import closing
 
 import pytest
 
@@ -8,7 +9,7 @@ from ssl_monitor.common.db import connect_rw
 from ssl_monitor.worker import main as worker_main
 from ssl_monitor.worker import store
 from ssl_monitor.worker.main import Loop
-from ssl_monitor.worker.migrate import migrate
+from ssl_monitor.worker.migrate import BACKUPS_KEPT, backup, migrate
 
 
 class FakeWorker:
@@ -151,14 +152,15 @@ def test_run_survives_a_failing_tick_and_stops(db, tmp_path, monkeypatch):
 def test_main_bad_config_exits_2(monkeypatch, capsys):
     monkeypatch.setenv("CHECK_INTERVAL_SECONDS", "soon")
 
-    assert worker_main.main() == 2
+    assert worker_main.main([]) == 2
     assert "CHECK_INTERVAL_SECONDS" in capsys.readouterr().err
 
 
 def test_main_missing_log_dir_exits_1(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("LOG_DIR", str(tmp_path / "missing"))
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "app.db"))
 
-    assert worker_main.main() == 1
+    assert worker_main.main([]) == 1
     assert "does not exist" in capsys.readouterr().err
 
 
@@ -173,7 +175,7 @@ def test_main_refuses_legacy_db(monkeypatch, tmp_path):
     monkeypatch.setenv("DB_PATH", str(db))
 
     try:
-        assert worker_main.main() == 1
+        assert worker_main.main([]) == 1
     finally:
         import logging
 
@@ -204,7 +206,7 @@ def test_main_ipc_unavailable_exits_1(monkeypatch, tmp_path):
     _env(monkeypatch, tmp_path, blocker)
 
     try:
-        assert worker_main.main() == 1
+        assert worker_main.main([]) == 1
     finally:
         _close_log_handlers()
     assert "event=ipc_unavailable" in (tmp_path / "logs" / "worker.log").read_text()
@@ -216,7 +218,7 @@ def test_main_starts_and_stops(monkeypatch, tmp_path):
     monkeypatch.setattr(Loop, "run", lambda self: ran.append(self.process_requests))
 
     try:
-        assert worker_main.main() == 0
+        assert worker_main.main([]) == 0
     finally:
         _close_log_handlers()
     assert len(ran) == 1
@@ -236,3 +238,103 @@ def test_cycle_keeps_heartbeat_between_endpoints(db, tmp_path):
 
     assert heartbeat.exists()
     assert len(requests) == 2
+
+
+# --- backup and restore commands (roadmap D49) ------------------------------------------
+
+
+def _db_env(monkeypatch, tmp_path):
+    db = tmp_path / "data" / "app.db"
+    db.parent.mkdir()
+    monkeypatch.setenv("DB_PATH", str(db))
+    migrate(str(db))
+    return db
+
+
+def _hosts(db):
+    with closing(sqlite3.connect(db)) as conn, conn:
+        return [r[0] for r in conn.execute("SELECT host FROM endpoints ORDER BY id")]
+
+
+def _add_host(db, host):
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute(
+            "INSERT INTO endpoints (host, port, created_at, updated_at) VALUES (?, 443, 'x', 'x')",
+            (host,),
+        )
+
+
+def test_backup_and_restore(monkeypatch, tmp_path, capsys):
+    db = _db_env(monkeypatch, tmp_path)
+    _add_host(db, "a.test")
+
+    assert worker_main.main(["backup"]) == 0
+    [copy] = (db.parent / "backups").glob("app-*-manual.db")
+    assert str(copy) in capsys.readouterr().out
+    assert oct(copy.stat().st_mode & 0o777) == "0o640"
+
+    _add_host(db, "b.test")  # changes after the backup are lost by the restore
+    assert worker_main.main(["restore", str(copy)]) == 0
+    out = capsys.readouterr().out
+    assert _hosts(db) == ["a.test"]
+    [safety] = (db.parent / "backups").glob("app-*-pre-restore.db")
+    assert str(safety) in out
+    assert _hosts(safety) == ["a.test", "b.test"]  # the replaced database is kept
+
+
+def test_manual_backups_are_not_rotated(monkeypatch, tmp_path):
+    db = _db_env(monkeypatch, tmp_path)
+    for _ in range(3):
+        backup(str(db), "manual")
+    for i in range(BACKUPS_KEPT + 2):
+        backup(str(db), f"v{i:03d}")
+
+    names = [p.name for p in (db.parent / "backups").iterdir()]
+    assert sum("-manual" in n for n in names) == 3
+    assert sum("-manual" not in n for n in names) == BACKUPS_KEPT
+
+
+def test_restore_refuses_while_worker_runs(monkeypatch, tmp_path, capsys):
+    db = _db_env(monkeypatch, tmp_path)
+    copy = backup(str(db), "manual")
+
+    with worker_main.worker_lock(str(db)):  # a running worker holds the lock
+        assert worker_main.main(["restore", str(copy)]) == 1
+    assert "the worker is running" in capsys.readouterr().err
+    assert not list((db.parent / "backups").glob("*pre-restore*"))
+    assert worker_main.main(["restore", str(copy)]) == 0  # released with the process
+
+
+def test_second_worker_refuses_to_start_without_touching_the_log(monkeypatch, tmp_path, capsys):
+    _env(monkeypatch, tmp_path, tmp_path / "ipc")
+    with worker_main.worker_lock(str(tmp_path / "app.db")):
+        assert worker_main.main([]) == 1
+    assert "event=worker_already_running" in capsys.readouterr().err
+    assert not (tmp_path / "logs" / "worker.log").exists()  # one writing process per file
+
+
+@pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        (b"not a database at all, just text" * 10, "not a SQLite database"),
+        (None, "not an ssl-expiry-monitor database"),
+        ("future", "newer than this version knows"),
+    ],
+)
+def test_restore_refuses_foreign_files(monkeypatch, tmp_path, capsys, content, reason):
+    db = _db_env(monkeypatch, tmp_path)
+    source = tmp_path / "source.db"
+    if content is None:
+        with closing(sqlite3.connect(source)) as conn:
+            conn.execute("CREATE TABLE t (x)")
+    elif content == "future":
+        source.write_bytes(db.read_bytes())
+        with closing(sqlite3.connect(source)) as conn, conn:
+            conn.execute("INSERT INTO schema_migrations VALUES (999, 'x', 'x', 'x')")
+    else:
+        source.write_bytes(content)
+    _add_host(db, "keep.test")
+
+    assert worker_main.main(["restore", str(source)]) == 1
+    assert reason in capsys.readouterr().err
+    assert _hosts(db) == ["keep.test"]

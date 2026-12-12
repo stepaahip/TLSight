@@ -6,6 +6,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- "Metrics ↗" link in the header.
+- Metrics `ssl_cert_trusted`, `ssl_monitor_alerts{status}` and
+  `ssl_monitor_build_info{component="worker"}`; `docs/metrics.md` with all series and example
+  Prometheus alert rules.
+- Backup and restore commands: `python -m ssl_monitor.worker backup` and
+  `restore FILE` (`docs/operations.md`). Manual backups are never rotated; a restore copies the
+  current database first and is refused while the worker runs.
+- End-to-end alert test with a local TLS server and a local SMTP server.
+
+### Changed
+
+- A failed alert email is retried for 24 hours after it was queued (was: 5 attempts), then
+  marked failed with an ERROR log line.
+- The temporary "Send test email" button is removed; `POST /api/test-email` stays
+  (`docs/operations.md`).
+- Only one worker may use a database (lock file `/data/worker.lock`); a second one exits.
+- Breaking for metric consumers: the final series are documented in `docs/metrics.md`; the
+  v0.1.x names (`ssl_cert_expiry_timestamp`, `ssl_cert_last_check_ok`, ...) are not exported.
+
+### Fixed
+
+- A custom CA uploaded as DER was refused about once in 50 files: trailing signature bytes
+  that look like whitespace were stripped.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

@@ -427,6 +427,44 @@ def test_metrics_endpoint(env):
     assert "never.test" not in text  # unknown values are absent
     assert "ssl_monitor_worker_heartbeat_timestamp_seconds " in text
     assert f'ssl_monitor_build_info{{component="web",version="{__version__}",commit=""}} 1' in text
+    assert 'ssl_monitor_alerts{status="pending"} 0' in text
+    assert 'ssl_monitor_alerts{status="failed"} 0' in text
+
+
+def test_metrics_trust_worker_build_and_alerts():
+    base = {
+        "port": 443,
+        "connect_ip": None,
+        "enabled": True,
+        "days_left": 10,
+        "last_checked_at": "2026-12-10T00:00:00Z",
+        "not_after_utc": "2026-12-20T00:00:00Z",
+    }
+    eps = [
+        {**base, "id": 1, "host": "t.test", "last_ok": True, "trust_status": "trusted"},
+        {**base, "id": 2, "host": "u.test", "last_ok": True, "trust_status": "hostname_mismatch"},
+        {**base, "id": 3, "host": "e.test", "last_ok": True, "trust_status": "error"},
+        {**base, "id": 4, "host": "f.test", "last_ok": False, "trust_status": None},
+    ]
+    status = {
+        "heartbeat_at": "2026-12-10T00:00:00Z",
+        "last_cycle_finished_at": None,
+        "version": "0.4.0",
+        "commit_sha": "abc1234",
+    }
+
+    text = metrics.render(eps, status, BuildInfo("0.4.0", None, None), {"sent": 3, "failed": 1})
+
+    trusted = {
+        line.split('host="')[1].split('"')[0]: line.rsplit(" ", 1)[1]
+        for line in text.splitlines()
+        if line.startswith("ssl_cert_trusted{")
+    }
+    assert trusted == {"t.test": "1", "u.test": "0"}  # error and failed checks: unknown
+    assert 'ssl_monitor_build_info{component="worker",version="0.4.0",commit="abc1234"} 1' in text
+    assert 'ssl_monitor_alerts{status="sent"} 3' in text
+    assert 'ssl_monitor_alerts{status="failed"} 1' in text
+    assert 'ssl_monitor_alerts{status="pending"} 0' in text
 
 
 def test_metrics_label_escaping():

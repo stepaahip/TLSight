@@ -448,23 +448,6 @@ async function deleteEndpoint(ep) {
   }
 }
 
-async function sendTestEmail() {
-  const btn = $("testEmailBtn");
-  btn.disabled = true;
-  btn.textContent = "Sending…";
-  try {
-    const result = await workerAction("POST", "/api/test-email");
-    if (result.status === "ok") {
-      showMessage(`Test email sent to ${result.data.recipients.join(", ")}.`);
-    } else {
-      showMessage(`Test email failed: ${failureText(result)}`, true);
-    }
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Send test email";
-  }
-}
-
 // -- wiring ----------------------------------------------------------------------------
 
 document.querySelectorAll(".sort-btn").forEach((btn) => {
@@ -490,7 +473,6 @@ $("addCaFile").addEventListener("change", (event) => {
   if (file) setAddCa(file);
 });
 $("addCaClear").addEventListener("click", () => setAddCa(null));
-$("testEmailBtn").addEventListener("click", sendTestEmail);
 $("importBtn").addEventListener("click", () => $("importFile").click());
 $("importFile").addEventListener("change", (event) => {
   const file = event.target.files[0];

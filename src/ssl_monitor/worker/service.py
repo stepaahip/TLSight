@@ -2,8 +2,8 @@
 
 A check, its alert state and any new alert are written in one transaction; emails are sent
 after the commit and recorded in `alerts_sent` (architecture §9). A failed send stays pending
-and is retried on later cycles, at most MAX_SEND_ATTEMPTS times; a sent alert is never sent
-again.
+and is retried (end of every cycle and every 5 minutes) for ALERT_RETRY_WINDOW after the alert
+was queued, then marked failed with an ERROR (roadmap D49); a sent alert is never sent again.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from ssl_monitor.common.clock import to_iso, utc_now
+from ssl_monitor.common.clock import from_iso, to_iso, utc_now
 from ssl_monitor.common.config import SmtpConfig, WorkerConfig
 from ssl_monitor.common.db import connect_rw
 from ssl_monitor.worker import mailer, store
@@ -24,7 +24,7 @@ from ssl_monitor.worker.targets import TargetPolicy
 
 log = logging.getLogger("ssl_monitor.worker")
 
-MAX_SEND_ATTEMPTS = 5
+ALERT_RETRY_WINDOW = timedelta(hours=24)  # D49
 
 # (host, port, connect_ip, policy, timeouts, *, cadata) -> result; cadata: custom CA (D47).
 type Checker = Callable[..., CheckResult]
@@ -201,7 +201,8 @@ class Worker:
             try:
                 self.send(self.config.smtp, alert.subject, alert.body)
             except mailer.MailError as exc:
-                final = attempts >= MAX_SEND_ATTEMPTS or not self.config.smtp.enabled
+                expired = utc_now() - from_iso(alert.created_at) >= ALERT_RETRY_WINDOW
+                final = expired or not self.config.smtp.enabled
                 with connect_rw(self.config.db_path) as conn:
                     store.mark_alert(
                         conn,
@@ -211,7 +212,9 @@ class Worker:
                         last_error=str(exc),
                         sent_at=None,
                     )
-                log.warning(
+                # The last failure is an ERROR: this alert is given up and will not be sent.
+                log.log(
+                    logging.ERROR if final else logging.WARNING,
                     "event=alert_send_failed alert_id=%s endpoint_id=%s kind=%s attempt=%s"
                     " final=%s error=%r",
                     alert.id,

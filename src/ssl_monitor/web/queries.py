@@ -26,6 +26,8 @@ ORDER BY e.id
 
 _EXPORT_SQL = "SELECT host, port, connect_ip FROM endpoints ORDER BY id"
 
+_ALERT_COUNTS_SQL = "SELECT status, count(*) AS n FROM alerts_sent GROUP BY status"
+
 _STATUS_SQL = """
 SELECT started_at, heartbeat_at, version, commit_sha,
        last_cycle_started_at, last_cycle_finished_at, last_cycle_checked
@@ -221,3 +223,8 @@ def certificate_der(
 def export_rows(conn: sqlite3.Connection) -> list[tuple[str, int, str | None]]:
     """All endpoints (enabled or not) in id order, for the CSV export."""
     return [(r["host"], r["port"], r["connect_ip"]) for r in conn.execute(_EXPORT_SQL)]
+
+
+def alert_counts(conn: sqlite3.Connection) -> dict[str, int]:
+    """Alert emails by delivery status (pending, sent, failed) for /metrics."""
+    return {r["status"]: r["n"] for r in conn.execute(_ALERT_COUNTS_SQL)}

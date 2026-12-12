@@ -180,7 +180,7 @@ answers `202 {"request_id"}`; the UI polls `GET /api/requests/<id>` (`202 {"stat
 | `POST /api/endpoints/import` `{rows: [{host, port?, connect_ip?}]}` | `import_endpoints`; the UI reads the CSV file and sends chunks of at most 20 rows (D43) |
 | `GET /api/endpoints/export.csv` | all endpoints as `host;port;connect_ip` with a header line, `Content-Disposition: attachment` |
 | `POST /api/check` `{host, port?, connect_ip?}` | `adhoc_check` (API only, D41) |
-| `POST /api/test-email` | `send_test_email` (temporary UI button, D41) |
+| `POST /api/test-email` | `send_test_email` (API only since D49; docs/operations.md) |
 | `GET /api/requests/<id>` | result polling |
 | `GET /endpoints/<id>` | endpoint page (Phase 5, D25): latest check, leaf details, both chains, history |
 | `GET /api/endpoints/<id>[?check=<check id>]` | the endpoint and its latest check (or one of its checks) with `details` and both chains |
@@ -320,8 +320,9 @@ States: `ok` → `expiring(threshold)` → `expired`; `error` after `ALERT_ERROR
   count) is updated in the same transaction as the check, and a new alert is queued there with
   its rendered subject and body (`alerts_sent`, status `pending`). Emails are sent after
   commit, at the end of every cycle and every 5 minutes. A failed send stays `pending` and is
-  retried, at most 5 attempts, then `failed`; with SMTP not configured it is `failed` at once.
-  A `sent` alert is never sent again.
+  retried for 24 hours after the alert was queued, then `failed` with an ERROR (D49); with SMTP
+  not configured it is `failed` at once. A `sent` alert is never sent again (a crash between
+  the SMTP accept and the commit is the only case where an email goes out twice).
 - Manual checks evaluate alerts too. Disabled endpoints are not scanned and never alert (D38);
   a manual check of a disabled endpoint stores the result only.
 - Emails are plain text in English (D37). Thresholds from `ALERT_THRESHOLDS_DAYS` (default
@@ -357,16 +358,17 @@ States: `ok` → `expiring(threshold)` → `expired`; `error` after `ALERT_ERROR
   (`install -d -o 10001 -g "$(id -g)" -m 2750 logs/web logs/worker`). If they are missing or not
   writable, the component logs an ERROR to stdout and exits (fail fast, no silent stdout-only mode).
 - First log line: component, version, commit, build date.
-- Business events (one line each, `event=...`): check result, alert sent/skipped with reason,
-  endpoint created/updated/deleted, request rejected with reason, SMTP error, worker start/stop.
-- `/metrics` is built by web from the database (text exposition, no extra dependency). Proposed
-  series (final names in Phase 7):
-  - `ssl_monitor_build_info{component,version,commit}` = 1
-  - `ssl_cert_not_after_timestamp_seconds{endpoint_id,host,port}` (absent when unknown)
-  - `ssl_check_success{endpoint_id,host,port}` 0/1
-  - `ssl_check_last_timestamp_seconds{endpoint_id,host,port}`
-  - `ssl_cert_trusted{endpoint_id,host,port}` 0/1 (absent when unknown)
-  - `ssl_monitor_worker_heartbeat_timestamp_seconds`
+- Business events (one line each, `event=...`): `check_result`, `alert_queued`, `alert_sent`,
+  `alert_send_failed` (WARNING, ERROR when given up), `endpoint_added` / `endpoint_updated` /
+  `endpoint_deleted` / `endpoint_connect_ip_set` / `endpoint_ca_set` / `endpoint_ca_cleared` /
+  `endpoints_imported`, `request_rejected` with the reason, `test_email_sent` /
+  `test_email_failed`, `start`, `worker_ready`, `stop`, `migration_applied`, `db_backup`,
+  `retention`, `cycle_start` / `cycle_finish`, `tick_failed`, `worker_already_running`.
+- `/metrics` is built by web from the database (text exposition, no extra dependency). Final
+  series and example alert rules: [metrics.md](metrics.md).
+- One worker per database: the worker holds an exclusive `flock` on `/data/worker.lock` for its
+  lifetime (released by the kernel on exit or crash); a second worker and `restore` refuse to
+  run while it is held (docs/operations.md).
 
 ## 12. Design history
 

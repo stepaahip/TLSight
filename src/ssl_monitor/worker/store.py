@@ -215,11 +215,12 @@ class PendingAlert:
     subject: str
     body: str
     attempts: int
+    created_at: str
 
 
 def pending_alerts(conn: sqlite3.Connection, limit: int = 50) -> list[PendingAlert]:
     rows = conn.execute(
-        "SELECT id, endpoint_id, kind, subject, body, attempts FROM alerts_sent"
+        "SELECT id, endpoint_id, kind, subject, body, attempts, created_at FROM alerts_sent"
         " WHERE status = 'pending' ORDER BY id LIMIT ?",
         (limit,),
     ).fetchall()
