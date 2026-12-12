@@ -1,6 +1,6 @@
 # TLSight
 
-<p align="center"><img src="docs/assets/logo.svg" alt="TLSight" height="64"></p>
+<p align="center"><img src="docs/assets/logo.svg" alt="TLSight" height="72"></p>
 
 **TLS certificate expiry and trust monitor.** (Named "SSL Expiry Monitor" before v0.4.0.)
 

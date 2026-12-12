@@ -40,8 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Only one worker may use a database (lock file `/data/worker.lock`); a second one exits.
 - Main page header: the endpoint count and the last cycle time are shown on one line under the
   title (`Endpoints: N · Last cycle (UTC): ...`).
-- Endpoint page: the Chains card and its "Presented by the server" / "Verified to a trusted
-  root" sections carry a short explanation as text instead of a hover hint.
+- Endpoint page: the Chains card and its "Verified to a trusted root" section carry a short
+  explanation as text instead of a hover hint.
 - Main page: "checking…" / "deleting…" are shown under the Run and Delete buttons and
   "enabling…" / "disabling…" under the On/Off switch, in a line every row reserves, so the
   columns no longer move while an action runs.

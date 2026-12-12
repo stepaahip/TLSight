@@ -476,8 +476,8 @@ Backup and restore (MVP criterion 6, D49):
 
 - [x] Main page header: `Endpoints: N · Last cycle (UTC): ...` under the title. Verified in
       headless Chrome.
-- [x] Endpoint page: short explanations under Chains, "Presented by the server" and
-      "Verified to a trusted root". Verified in headless Chrome.
+- [x] Endpoint page: short explanations under Chains and "Verified to a trusted root" (only
+      these two, as asked). Verified in headless Chrome.
 - [x] Copy buttons: main page next to the bold (used) address; endpoint page next to every
       IP, serial (hex, dec) and SHA-256. Verified in headless Chrome (clipboard content) and
       by the owner (2026-12-11).
