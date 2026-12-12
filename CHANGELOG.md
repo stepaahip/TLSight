@@ -6,24 +6,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
 ### Added
 
+- About page (`/about`): what TLSight is for, what it does, links to the documentation on
+  GitHub. Footer on every page: About, GitHub, version, copyright, MIT License.
+- Copy-to-clipboard buttons: on the main page next to the address a check used (bold); on the
+  endpoint page next to every IP address, the serial (hex and decimal) and every SHA-256.
 - "Metrics ↗" link in the header.
-- Metrics `ssl_cert_trusted`, `ssl_monitor_alerts{status}` and
-  `ssl_monitor_build_info{component="worker"}`; `docs/metrics.md` with all series and example
+- Metrics `ssl_cert_trusted`, `tlsight_alerts{status}` and
+  `tlsight_build_info{component="worker"}`; `docs/metrics.md` with all series and example
   Prometheus alert rules.
-- Backup and restore commands: `python -m ssl_monitor.worker backup` and
+- Backup and restore commands: `python -m tlsight.worker backup` and
   `restore FILE` (`docs/operations.md`). Manual backups are never rotated; a restore copies the
   current database first and is refused while the worker runs.
 - End-to-end alert test with a local TLS server and a local SMTP server.
 
 ### Changed
 
+- **Renamed to TLSight** ("TLS certificate expiry and trust monitor"), with a logo
+  (`docs/assets/`: logo, icon, social preview) shown in the UI header and as the favicon.
+  Breaking:
+  - Python package `ssl_monitor` → `tlsight` (`python -m tlsight.worker ...`);
+  - Compose project `ssl-monitor` → `tlsight`, images `tlsight-<component>`: the data volume
+    changes, move the database as described in `docs/operations.md` (Upgrade from
+    `ssl-monitor`);
+  - metrics `ssl_monitor_*` → `tlsight_*` (`ssl_cert_*` unchanged);
+  - email subjects `[SSL] ...` → `[TLSight] ...`;
+  - header `X-Requested-By: ssl-monitor` → `X-Requested-By: tlsight`.
 - A failed alert email is retried for 24 hours after it was queued (was: 5 attempts), then
   marked failed with an ERROR log line.
 - The temporary "Send test email" button is removed; `POST /api/test-email` stays
   (`docs/operations.md`).
 - Only one worker may use a database (lock file `/data/worker.lock`); a second one exits.
+- Main page header: the endpoint count and the last cycle time are shown on one line under the
+  title (`Endpoints: N · Last cycle (UTC): ...`).
+- Endpoint page: the Chains card and its "Verified to a trusted root" section carry a short
+  explanation as text instead of a hover hint.
+- Main page: "checking…" / "deleting…" are shown under the Run and Delete buttons and
+  "enabling…" / "disabling…" under the On/Off switch, in a line every row reserves, so the
+  columns no longer move while an action runs.
 - Breaking for metric consumers: the final series are documented in `docs/metrics.md`; the
   v0.1.x names (`ssl_cert_expiry_timestamp`, `ssl_cert_last_check_ok`, ...) are not exported.
 
@@ -184,7 +207,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Legacy baseline before the restructuring: Flask web + scheduler container, SQLite, TLS expiry
 checks, email alerts, Prometheus metrics. See `docs/legacy-notes.md`.
 
-[Unreleased]: https://github.com/stepaahip/ssl-expiry-monitor/compare/v0.3.0...HEAD
-[0.3.0]: https://github.com/stepaahip/ssl-expiry-monitor/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/stepaahip/ssl-expiry-monitor/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/stepaahip/ssl-expiry-monitor/releases/tag/v0.1.0
+[Unreleased]: https://github.com/stepaahip/tlsight/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/stepaahip/tlsight/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/stepaahip/tlsight/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/stepaahip/tlsight/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/stepaahip/tlsight/releases/tag/v0.1.0

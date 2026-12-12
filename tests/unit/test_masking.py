@@ -1,6 +1,6 @@
 import pytest
 
-from ssl_monitor.common.masking import mask_secrets
+from tlsight.common.masking import mask_secrets
 
 
 @pytest.mark.parametrize(

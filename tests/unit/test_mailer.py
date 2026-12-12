@@ -3,11 +3,11 @@ import ssl
 
 import pytest
 
-from ssl_monitor.common.config import SmtpConfig
-from ssl_monitor.worker.mailer import MailError, send
 from tests.conftest import make_cert
 from tests.smtp_server import LocalSmtpServer
 from tests.tls_server import write_cert_and_key
+from tlsight.common.config import SmtpConfig
+from tlsight.worker.mailer import MailError, send
 
 
 def smtp(port, **kw):
@@ -24,10 +24,10 @@ def smtp(port, **kw):
 
 def test_sends_message():
     with LocalSmtpServer() as server:
-        send(smtp(server.port), "[SSL] EXPIRED: example.test:443", "body text\n")
+        send(smtp(server.port), "[TLSight] EXPIRED: example.test:443", "body text\n")
 
     [message] = server.messages
-    assert "Subject: [SSL] EXPIRED: example.test:443" in message
+    assert "Subject: [TLSight] EXPIRED: example.test:443" in message
     assert "To: a@example.test, b@example.test" in message
     assert "body text" in message
     assert server.logins == []

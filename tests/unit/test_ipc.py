@@ -9,9 +9,9 @@ from datetime import timedelta
 
 import pytest
 
-from ssl_monitor.common import ipc
-from ssl_monitor.common.clock import to_iso
 from tests.conftest import NOW
+from tlsight.common import ipc
+from tlsight.common.clock import to_iso
 
 RID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 

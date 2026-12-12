@@ -1,6 +1,6 @@
 # Configuration
 
-Environment variables of `web` and `worker` (parsed in `src/ssl_monitor/common/config.py`).
+Environment variables of `web` and `worker` (parsed in `src/tlsight/common/config.py`).
 Compose takes them from `.env` (template: `.env.example`) and passes each service only what it
 needs: web gets no SMTP, network or secret settings. The legacy v0.1.x variables
 (`SCHED_INTERVAL_SECONDS`, `FERNET_KEY`, `SMTP_PASSWORD`, `SMTP_STARTTLS`, `ENABLE_SCHEDULER`)

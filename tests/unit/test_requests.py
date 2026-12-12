@@ -8,14 +8,14 @@ from dataclasses import replace
 
 import pytest
 
-from ssl_monitor.common import ipc
-from ssl_monitor.common.clock import to_iso, utc_now
-from ssl_monitor.common.config import WorkerConfig
-from ssl_monitor.common.db import connect_ro
-from ssl_monitor.worker.migrate import migrate
-from ssl_monitor.worker.requests import MAX_SAN_ITEMS, RequestProcessor, summarize
-from ssl_monitor.worker.service import Worker
 from tests.unit.test_service import SMTP, FakeChecker, FakeSender, add, rows
+from tlsight.common import ipc
+from tlsight.common.clock import to_iso, utc_now
+from tlsight.common.config import WorkerConfig
+from tlsight.common.db import connect_ro
+from tlsight.worker.migrate import migrate
+from tlsight.worker.requests import MAX_SAN_ITEMS, RequestProcessor, summarize
+from tlsight.worker.service import Worker
 
 RID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 
@@ -198,8 +198,8 @@ def test_endpoint_limit(setup):
 def test_custom_ca_set_and_clear(setup):
     import base64
 
-    from ssl_monitor.common.db import connect_rw as rw
     from tests.conftest import make_cert
+    from tlsight.common.db import connect_rw as rw
 
     processor, db, _ = setup
     endpoint_id = call(processor, "add_endpoint", {"host": "a.test", "port": 443})["data"][
@@ -408,9 +408,9 @@ def test_adhoc_check_failure_and_denial(setup):
 def test_summary_fits_in_a_result_file():
     from datetime import timedelta
 
-    from ssl_monitor.worker.checker import CheckResult
-    from ssl_monitor.worker.x509 import parse_leaf
     from tests.conftest import make_cert
+    from tlsight.worker.checker import CheckResult
+    from tlsight.worker.x509 import parse_leaf
 
     now = utc_now()
     sans = tuple(f"host{i}.{'x' * 50}.test" for i in range(200))
@@ -434,7 +434,7 @@ def test_send_test_email(setup):
 
     assert ok["status"] == "ok"
     assert ok["data"] == {"recipients": ["a@example.test"]}
-    assert processor.worker.send.sent == ["[SSL] Test email"]
+    assert processor.worker.send.sent == ["[TLSight] Test email"]
     assert (failed["status"], failed["error"]) == ("error", "SMTP authentication failed (535)")
 
 
@@ -597,7 +597,7 @@ def test_requests_answered_between_endpoints_of_a_cycle(setup):
 
     assert seen[0] == ["a.test"]  # answered after the first endpoint, before the second
     assert ipc.take_result(ipc_dir, request_id)["status"] == "ok"
-    assert processor.worker.send.sent == ["[SSL] Test email"]
+    assert processor.worker.send.sent == ["[TLSight] Test email"]
 
 
 def test_endpoint_disabled_during_cycle_is_skipped(setup):

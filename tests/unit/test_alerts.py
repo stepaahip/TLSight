@@ -2,7 +2,8 @@ from datetime import timedelta
 
 import pytest
 
-from ssl_monitor.worker.alerts import (
+from tests.conftest import NOW
+from tlsight.worker.alerts import (
     AlertEvent,
     AlertState,
     EmailContext,
@@ -10,7 +11,6 @@ from ssl_monitor.worker.alerts import (
     evaluate,
     render_email,
 )
-from tests.conftest import NOW
 
 THRESHOLDS = (30, 14, 7, 1)
 
@@ -162,10 +162,10 @@ def test_success_without_not_after_is_a_bug():
 @pytest.mark.parametrize(
     ("event", "subject"),
     [
-        (AlertEvent("expiring", 14, "A", 13), "[SSL] Expiring in 13 days: example.test:443"),
-        (AlertEvent("expiring", 1, "A", 1), "[SSL] Expiring in 1 day: example.test:443"),
-        (AlertEvent("expired", None, "A", -2), "[SSL] EXPIRED: example.test:443"),
-        (AlertEvent("recovery", None, "B", 89), "[SSL] Recovered: example.test:443"),
+        (AlertEvent("expiring", 14, "A", 13), "[TLSight] Expiring in 13 days: example.test:443"),
+        (AlertEvent("expiring", 1, "A", 1), "[TLSight] Expiring in 1 day: example.test:443"),
+        (AlertEvent("expired", None, "A", -2), "[TLSight] EXPIRED: example.test:443"),
+        (AlertEvent("recovery", None, "B", 89), "[TLSight] Recovered: example.test:443"),
     ],
 )
 def test_render_email(event, subject):
@@ -192,4 +192,4 @@ def test_render_email_with_connect_ip():
 
     subject, _ = render_email(AlertEvent("expired", None, None, -1), ctx)
 
-    assert subject == "[SSL] EXPIRED: example.test:8443 via 192.0.2.1"
+    assert subject == "[TLSight] EXPIRED: example.test:8443 via 192.0.2.1"

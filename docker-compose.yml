@@ -1,4 +1,4 @@
-# SSL Expiry Monitor (architecture §4). Only edge publishes a port, on 127.0.0.1.
+# TLSight (architecture §4). Only edge publishes a port, on 127.0.0.1.
 #   edge   ── app (internal) ── web        web: DB read-only, no secrets, no internet
 #   edge   ── frontend                     only for the published port
 #   worker ── egress                       worker: the only DB writer, network user, mailer
@@ -8,7 +8,7 @@
 #   sudo install -d -o 10001 -g "$(id -g)" -m 2750 logs/web logs/worker
 #   secrets/smtp_password: see docs/configuration.md (may be empty without SMTP)
 # After changing .env: `docker compose up -d` (recreate), not `restart`.
-name: ssl-monitor
+name: tlsight
 
 x-hardening: &hardening
   read_only: true
@@ -37,7 +37,7 @@ services:
       context: .
       dockerfile: docker/edge/Dockerfile
       args: *build-args
-    image: ssl-monitor-edge:local
+    image: tlsight-edge:local
     ports:
       # Localhost only: no authentication yet (roadmap D2).
       - "127.0.0.1:${APP_PORT:-8080}:8080"
@@ -52,7 +52,7 @@ services:
       context: .
       dockerfile: docker/web.Dockerfile
       args: *build-args
-    image: ssl-monitor-web:local
+    image: tlsight-web:local
     environment:
       # Host names the UI is opened with; keep localhost (health checks use it).
       TRUSTED_HOSTS: ${TRUSTED_HOSTS:-localhost,127.0.0.1,[::1]}
@@ -72,7 +72,7 @@ services:
       context: .
       dockerfile: docker/worker.Dockerfile
       args: *build-args
-    image: ssl-monitor-worker:local
+    image: tlsight-worker:local
     environment:
       CHECK_INTERVAL_SECONDS: ${CHECK_INTERVAL_SECONDS:-43200}
       CHECK_RETENTION_DAYS: ${CHECK_RETENTION_DAYS:-365}
@@ -100,7 +100,7 @@ services:
   # Read-only DB shell: docker compose --profile tools run --rm sqlite
   sqlite:
     profiles: [tools]
-    image: ssl-monitor-web:local
+    image: tlsight-web:local
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

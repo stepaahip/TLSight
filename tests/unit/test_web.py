@@ -7,25 +7,27 @@ import os
 import re
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from ssl_monitor.common import ipc
-from ssl_monitor.common.clock import utc_now
-from ssl_monitor.common.config import WebConfig, WorkerConfig
-from ssl_monitor.common.db import connect_rw
-from ssl_monitor.common.version import BuildInfo, __version__
-from ssl_monitor.web import metrics
-from ssl_monitor.web.app import create_app
-from ssl_monitor.worker import store
-from ssl_monitor.worker.migrate import migrate
-from ssl_monitor.worker.requests import RequestProcessor
-from ssl_monitor.worker.service import Worker
 from tests.unit.test_service import SMTP, FakeChecker, FakeSender, add
+from tlsight.common import ipc
+from tlsight.common.clock import utc_now
+from tlsight.common.config import WebConfig, WorkerConfig
+from tlsight.common.db import connect_rw
+from tlsight.common.version import FIRST_YEAR, PROJECT_URL, BuildInfo, __version__
+from tlsight.web import app as app_module
+from tlsight.web import metrics
+from tlsight.web.app import create_app
+from tlsight.worker import store
+from tlsight.worker.migrate import migrate
+from tlsight.worker.requests import RequestProcessor
+from tlsight.worker.service import Worker
 
-WEB_SRC = Path(__file__).parents[2] / "src" / "ssl_monitor" / "web"
-H = {"X-Requested-By": "ssl-monitor"}
+WEB_SRC = Path(__file__).parents[2] / "src" / "tlsight" / "web"
+H = {"X-Requested-By": "tlsight"}
 
 
 @pytest.fixture
@@ -234,14 +236,14 @@ def test_export_csv(env):
         assert r.mimetype == "text/csv"
         assert r.headers["Cache-Control"] == "no-store"
         disposition = r.headers["Content-Disposition"]
-        assert re.fullmatch(r'attachment; filename="ssl-monitor-endpoints-\d{8}\.csv"', disposition)
+        assert re.fullmatch(r'attachment; filename="tlsight-endpoints-\d{8}\.csv"', disposition)
         assert r.get_data(as_text=True) == (
             "host;port;connect_ip\r\na.test;443;\r\nb.test;443;192.0.2.1\r\n"
         )
 
 
 def test_export_neutralises_formula_cells():
-    from ssl_monitor.web import csvfile
+    from tlsight.web import csvfile
 
     text = csvfile.export([("=cmd", 443, "@x"), ("a;b", 443, None)])
 
@@ -421,14 +423,14 @@ def test_metrics_endpoint(env):
     labels = f'endpoint_id="{first}",host="a.test",port="443",connect_ip=""'
     assert f"ssl_check_success{{{labels}}} 1" in text
     assert f"ssl_cert_not_after_timestamp_seconds{{{labels}}} 4070908800" in text
-    assert 'ssl_monitor_endpoints{state="disabled"} 1' in text
-    assert 'ssl_monitor_endpoints{state="enabled"} 2' in text
+    assert 'tlsight_endpoints{state="disabled"} 1' in text
+    assert 'tlsight_endpoints{state="enabled"} 2' in text
     assert "b.test" not in text  # disabled endpoints are not exported
     assert "never.test" not in text  # unknown values are absent
-    assert "ssl_monitor_worker_heartbeat_timestamp_seconds " in text
-    assert f'ssl_monitor_build_info{{component="web",version="{__version__}",commit=""}} 1' in text
-    assert 'ssl_monitor_alerts{status="pending"} 0' in text
-    assert 'ssl_monitor_alerts{status="failed"} 0' in text
+    assert "tlsight_worker_heartbeat_timestamp_seconds " in text
+    assert f'tlsight_build_info{{component="web",version="{__version__}",commit=""}} 1' in text
+    assert 'tlsight_alerts{status="pending"} 0' in text
+    assert 'tlsight_alerts{status="failed"} 0' in text
 
 
 def test_metrics_trust_worker_build_and_alerts():
@@ -461,10 +463,10 @@ def test_metrics_trust_worker_build_and_alerts():
         if line.startswith("ssl_cert_trusted{")
     }
     assert trusted == {"t.test": "1", "u.test": "0"}  # error and failed checks: unknown
-    assert 'ssl_monitor_build_info{component="worker",version="0.4.0",commit="abc1234"} 1' in text
-    assert 'ssl_monitor_alerts{status="sent"} 3' in text
-    assert 'ssl_monitor_alerts{status="failed"} 1' in text
-    assert 'ssl_monitor_alerts{status="pending"} 0' in text
+    assert 'tlsight_build_info{component="worker",version="0.4.0",commit="abc1234"} 1' in text
+    assert 'tlsight_alerts{status="sent"} 3' in text
+    assert 'tlsight_alerts{status="failed"} 1' in text
+    assert 'tlsight_alerts{status="pending"} 0' in text
 
 
 def test_metrics_label_escaping():
@@ -490,7 +492,7 @@ def test_metrics_label_escaping():
 
 # -- isolation (CLAUDE.md: web never imports network/TLS/SMTP code or the worker) ----------
 
-FORBIDDEN = {"socket", "ssl", "smtplib", "http.client", "urllib.request", "ssl_monitor.worker"}
+FORBIDDEN = {"socket", "ssl", "smtplib", "http.client", "urllib.request", "tlsight.worker"}
 
 
 def test_web_sources_do_not_import_network_code():
@@ -510,8 +512,8 @@ def test_web_sources_do_not_import_network_code():
 
 def test_importing_web_does_not_load_worker_or_smtp():
     code = (
-        "import sys, ssl_monitor.web.app, ssl_monitor.common.ipc;"
-        "print([m for m in sys.modules if m.startswith('ssl_monitor.worker') or m == 'smtplib'])"
+        "import sys, tlsight.web.app, tlsight.common.ipc;"
+        "print([m for m in sys.modules if m.startswith('tlsight.worker') or m == 'smtplib'])"
     )
     out = subprocess.run(  # noqa: S603 - fixed interpreter and code, no user input
         [sys.executable, "-c", code],
@@ -526,9 +528,43 @@ def test_importing_web_does_not_load_worker_or_smtp():
 def test_access_log_line(env, caplog):
     client, _, _ = env
 
-    with caplog.at_level(logging.INFO, logger="ssl_monitor.access"):
+    with caplog.at_level(logging.INFO, logger="tlsight.access"):
         client.get("/api/endpoints?q=secret", headers={"X-Forwarded-For": "192.0.2.50"})
 
-    [line] = [r.getMessage() for r in caplog.records if r.name == "ssl_monitor.access"]
+    [line] = [r.getMessage() for r in caplog.records if r.name == "tlsight.access"]
     assert line.startswith('client=192.0.2.50 method=GET path="/api/endpoints" status=200')
     assert "secret" not in line
+
+
+def test_about_page_and_footer(env):
+    client, _, _ = env
+
+    about = client.get("/about")
+    index = client.get("/").get_data(as_text=True)
+
+    assert about.status_code == 200
+    html = about.get_data(as_text=True)
+    assert "TLS certificate expiry and trust monitor" in html
+    assert f'href="{PROJECT_URL}/blob/main/docs/operations.md"' in html
+    assert re.search(r"<script(?![^>]*\bsrc=)", html) is None
+    for page in (html, index):
+        assert '<a href="/about">About</a>' in page
+        assert f'<a href="{PROJECT_URL}" target="_blank" rel="noopener">GitHub ↗</a>' in page
+        assert f"© {FIRST_YEAR}" in page
+        assert f"v{__version__}" in page
+
+
+def test_about_requires_trusted_host(env):
+    client, _, _ = env
+
+    assert client.get("/about", headers={"Host": "evil.test"}).status_code == 400
+
+
+def test_footer_copyright_years_grow(env, monkeypatch):
+    client, _, _ = env
+    monkeypatch.setattr(app_module, "utc_now", lambda: datetime(FIRST_YEAR + 2, 1, 1, tzinfo=UTC))
+
+    html = client.get("/about").get_data(as_text=True)
+
+    en_dash = chr(0x2013)
+    assert f"© {FIRST_YEAR}{en_dash}{FIRST_YEAR + 2} stepaahip" in html

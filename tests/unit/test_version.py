@@ -1,4 +1,4 @@
-from ssl_monitor.common.version import __version__, build_info
+from tlsight.common.version import __version__, build_info
 
 
 def test_unknown_build_values_are_none():

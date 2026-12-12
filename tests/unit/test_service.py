@@ -6,16 +6,16 @@ from datetime import timedelta
 
 import pytest
 
-from ssl_monitor.common.clock import to_iso, utc_now
-from ssl_monitor.common.config import SmtpConfig, WorkerConfig
-from ssl_monitor.common.db import connect_ro, connect_rw
-from ssl_monitor.worker import store
-from ssl_monitor.worker.checker import CheckResult
-from ssl_monitor.worker.mailer import MailError
-from ssl_monitor.worker.migrate import migrate
-from ssl_monitor.worker.service import ALERT_RETRY_WINDOW, Worker
-from ssl_monitor.worker.x509 import parse_leaf
 from tests.conftest import make_cert
+from tlsight.common.clock import to_iso, utc_now
+from tlsight.common.config import SmtpConfig, WorkerConfig
+from tlsight.common.db import connect_ro, connect_rw
+from tlsight.worker import store
+from tlsight.worker.checker import CheckResult
+from tlsight.worker.mailer import MailError
+from tlsight.worker.migrate import migrate
+from tlsight.worker.service import ALERT_RETRY_WINDOW, Worker
+from tlsight.worker.x509 import parse_leaf
 
 SMTP = SmtpConfig(host="smtp.test", mail_from="m@example.test", alert_to=("a@example.test",))
 
@@ -115,7 +115,7 @@ def test_expiring_alert_is_sent_once(db, worker):
     worker.run_cycle()
     worker.run_cycle()
 
-    assert worker.send.sent == ["[SSL] Expiring in 10 days: a.test:443"]
+    assert worker.send.sent == ["[TLSight] Expiring in 10 days: a.test:443"]
     assert rows(db, "SELECT kind, threshold_days, status, attempts FROM alerts_sent") == [
         ("expiring", 14, "sent", 1)
     ]
@@ -136,7 +136,7 @@ def test_failed_send_is_retried_for_24_hours_then_given_up(db, worker, caplog):
         conn.execute(
             "UPDATE alerts_sent SET created_at = ?", (to_iso(utc_now() - ALERT_RETRY_WINDOW),)
         )
-    with caplog.at_level(logging.WARNING, logger="ssl_monitor.worker"):
+    with caplog.at_level(logging.WARNING, logger="tlsight.worker"):
         worker.deliver_alerts()
         worker.deliver_alerts()  # given up: not tried again
 
@@ -158,7 +158,7 @@ def test_retry_succeeds_without_duplicate(db, worker):
     worker.deliver_alerts()
     worker.deliver_alerts()
 
-    assert worker.send.sent == ["[SSL] Expiring in 10 days: a.test:443"]
+    assert worker.send.sent == ["[TLSight] Expiring in 10 days: a.test:443"]
     assert rows(db, "SELECT status, attempts FROM alerts_sent") == [("sent", 2)]
 
 

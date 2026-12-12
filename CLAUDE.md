@@ -1,4 +1,4 @@
-# CLAUDE.md — working rules for ssl-expiry-monitor
+# CLAUDE.md — working rules for tlsight
 
 Read `docs/architecture.md` and `docs/roadmap.md` before any change. If the code disagrees with
 the docs, the code is the fact: report the difference, do not silently "fix" either side.
@@ -82,7 +82,7 @@ pip install --require-hashes -r requirements/dev.txt
 
 # lint, format, tests
 ruff check . && ruff format --check .
-pytest --cov=ssl_monitor --cov-report=term-missing
+pytest --cov=tlsight --cov-report=term-missing
 
 # lock files
 pip-compile --generate-hashes requirements/web.in    -o requirements/web.txt
@@ -108,9 +108,9 @@ with `docker compose config` (`${VAR:-default}` takes shell/`.env` values first)
 ## Repository layout (target)
 
 ```text
-src/ssl_monitor/common/   config, db connections (ro/rw), ipc schema + validation, logging, version
-src/ssl_monitor/web/      Flask app, routes, metrics, templates/, static/ (vendored Bootstrap)
-src/ssl_monitor/worker/   loop, checker (TLS), x509, targets (policy), alerts, mailer, migrations/
+src/tlsight/common/   config, db connections (ro/rw), ipc schema + validation, logging, version
+src/tlsight/web/      Flask app, routes, metrics, templates/, static/ (vendored Bootstrap)
+src/tlsight/worker/   loop, checker (TLS), x509, targets (policy), alerts, mailer, migrations/
 tests/                    unit + integration (generated certs, local TLS server)
 docker/                   web.Dockerfile, worker.Dockerfile, edge/ (Dockerfile, haproxy.cfg)
 requirements/             web/worker/dev .in + hashed .txt

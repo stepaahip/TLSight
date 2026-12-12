@@ -2,7 +2,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from ssl_monitor.common.clock import from_iso, to_iso, utc_now
+from tlsight.common.clock import from_iso, to_iso, utc_now
 
 
 def test_round_trip():

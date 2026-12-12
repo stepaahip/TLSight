@@ -5,11 +5,11 @@ from datetime import timedelta
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from ssl_monitor.worker import checker
-from ssl_monitor.worker.checker import FetchError, Timeouts, describe_error, fetch, run_check
-from ssl_monitor.worker.targets import TargetDenied, TargetPolicy, ValidatedTarget
 from tests.conftest import NOW, make_cert
 from tests.tls_server import LocalServer, write_cert_and_key
+from tlsight.worker import checker
+from tlsight.worker.checker import FetchError, Timeouts, describe_error, fetch, run_check
+from tlsight.worker.targets import TargetDenied, TargetPolicy, ValidatedTarget
 
 FAST = Timeouts(connect=1, handshake=1)
 

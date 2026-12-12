@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TLSight – about</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+</head>
+<body>
+<main class="container about">
+  <header class="page-header">
+    <h1><a href="/" class="brand" title="TLSight: TLS certificate expiry and trust monitor"><img src="{{ url_for('static', filename='logo.svg') }}" alt="TLSight" width="217" height="72"></a></h1>
+    <div class="header-side">
+      <div class="muted small">{{ app_version }}</div>
+    </div>
+  </header>
+  <h2 class="page-title">About</h2>
+
+  <section class="card">
+    <h2>What it is for</h2>
+    <p><strong>TLSight</strong> is a small self-hosted TLS certificate expiry and trust monitor
+      for a handful of endpoints (about 10–15). It answers two questions before users notice:
+      <em>when does this certificate expire</em> and <em>is it still trusted</em>.</p>
+  </section>
+
+  <section class="card">
+    <h2>What it does</h2>
+    <ul class="about-list">
+      <li>Checks every endpoint (host and port, optionally a fixed connect IP) on a schedule
+        and on demand; keeps a year of history.</li>
+      <li>Shows the certificate: subject, issuer, validity, SANs, serial, SHA-256 fingerprint, key and
+        signature; the chain as presented by the server and the chain verified to a trusted
+        root; downloads as PEM, DER, PKCS#7 or ZIP.</li>
+      <li>Verifies trust with a separate handshake: public CAs, or a custom CA per endpoint for
+        internal and self-signed certificates.</li>
+      <li>Sends email alerts before expiry (30, 14, 7 and 1 days by default), when a
+        certificate has expired and when it is renewed; retries failed delivery for 24 hours.</li>
+      <li>Exports Prometheus metrics; CSV import and export; backup and restore commands.</li>
+      <li>Privilege-separated: the web UI is read-only and has no network access or secrets;
+        only the worker connects out, writes the database and sends email.</li>
+    </ul>
+    <p class="muted small">No authentication yet: the UI is published on <code>127.0.0.1</code>
+      only.</p>
+  </section>
+
+  <section class="card">
+    <h2>Documentation</h2>
+    <ul class="about-list">
+      <li><a href="{{ project_url }}#readme" target="_blank" rel="noopener">README ↗</a>: setup and current state</li>
+      <li><a href="{{ project_url }}/blob/main/docs/configuration.md" target="_blank" rel="noopener">Configuration ↗</a>: environment variables</li>
+      <li><a href="{{ project_url }}/blob/main/docs/operations.md" target="_blank" rel="noopener">Operations ↗</a>: test email, backup, restore, upgrades</li>
+      <li><a href="{{ project_url }}/blob/main/docs/metrics.md" target="_blank" rel="noopener">Metrics ↗</a>: Prometheus series and alert rules</li>
+      <li><a href="{{ project_url }}/blob/main/docs/architecture.md" target="_blank" rel="noopener">Architecture ↗</a>: components and security model</li>
+      <li><a href="{{ project_url }}/blob/main/docs/roadmap.md" target="_blank" rel="noopener">Roadmap ↗</a> and
+        <a href="{{ project_url }}/blob/main/CHANGELOG.md" target="_blank" rel="noopener">changelog ↗</a></li>
+    </ul>
+  </section>
+
+  {% include "_footer.html" %}
+</main>
+</body>
+</html>

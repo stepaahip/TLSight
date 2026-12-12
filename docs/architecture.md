@@ -27,9 +27,9 @@ Main risks:
 
 | Component | Image | Responsibilities | Network | Data access | Secrets |
 |---|---|---|---|---|---|
-| `edge` | `ssl-monitor-edge` (HAProxy, official Alpine base) | Only published port (`127.0.0.1:8080` by default, `APP_PORT`); timeouts; security headers; later TLS and auth | `frontend` (bridge) + `app` (internal) | none | none (later: auth config) |
-| `web` | `ssl-monitor-web` (Flask + Gunicorn `gthread`) | UI, read API, `/metrics`, `/health`; writes request files | `app` (internal, no internet) | DB read-only; `ipc` rw | none |
-| `worker` | `ssl-monitor-worker` (plain Python process) | Scheduler loop, TLS checks, X.509 parsing, alerts, SMTP, DB migrations, request processing | `egress` (bridge, outbound only, no published ports) | DB read-write (only writer); `ipc` rw | SMTP password (Docker secret file) |
+| `edge` | `tlsight-edge` (HAProxy, official Alpine base) | Only published port (`127.0.0.1:8080` by default, `APP_PORT`); timeouts; security headers; later TLS and auth | `frontend` (bridge) + `app` (internal) | none | none (later: auth config) |
+| `web` | `tlsight-web` (Flask + Gunicorn `gthread`) | UI, read API, `/metrics`, `/health`; writes request files | `app` (internal, no internet) | DB read-only; `ipc` rw | none |
+| `worker` | `tlsight-worker` (plain Python process) | Scheduler loop, TLS checks, X.509 parsing, alerts, SMTP, DB migrations, request processing | `egress` (bridge, outbound only, no published ports) | DB read-write (only writer); `ipc` rw | SMTP password (Docker secret file) |
 
 Two Python images instead of one: `web` does not need `cryptography` or network code, `worker`
 does not need Flask or Gunicorn. Each image contains only its own dependencies.
@@ -72,10 +72,10 @@ Networks have fixed subnets (D23): `app` `192.168.250.0/24`, `frontend` `192.168
 `egress` `192.168.252.0/24`, changeable with `APP_SUBNET`, `FRONTEND_SUBNET`, `EGRESS_SUBNET`.
 Compose passes the same values to the worker as `DOCKER_SUBNETS` (§6).
 
-Common: fixed project `name: ssl-monitor`, `restart: unless-stopped`, `stop_grace_period: 30s`,
+Common: fixed project `name: tlsight`, `restart: unless-stopped`, `stop_grace_period: 30s`,
 logging `json-file` with `max-size: 10m`, `max-file: 3`. Base images pinned by tag + digest.
 Until images are published (Phase 8) `docker-compose.yml` builds them locally (`build:`, image
-names `ssl-monitor-<component>:local`); a published-image file and `docker-compose.dev.yml`
+names `tlsight-<component>:local`); a published-image file and `docker-compose.dev.yml`
 with `build:` come with Phase 8. `sqlite` tool service in `profiles: [tools]`: web image,
 `python -m sqlite3`, DB mounted `:ro`, `network_mode: none`.
 
@@ -192,7 +192,7 @@ answers `202 {"request_id"}`; the UI polls `GET /api/requests/<id>` (`202 {"stat
 | `GET /endpoints/<id>/ca/<SHA-256>.pem` | one custom CA certificate of that endpoint |
 | `GET /metrics`, `GET /health` | metrics (§11); `200` or `503` when the DB is not readable |
 
-State-changing requests need `X-Requested-By: ssl-monitor` (`403` otherwise) and a JSON body
+State-changing requests need `X-Requested-By: tlsight` (`403` otherwise) and a JSON body
 (`415`); bodies over 4 KiB (32 KiB for `POST /api/endpoints` and the custom CA upload) get `413`; a full queue `429`; a missing `ipc` directory `503`.
 
 ## 6. Target policy (SSRF control, worker side)

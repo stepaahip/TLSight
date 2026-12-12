@@ -1,5 +1,5 @@
 # Web image: Flask UI, read API, /metrics, /health (architecture §3).
-# Holds only ssl_monitor.common and ssl_monitor.web: no worker, TLS-check or SMTP code.
+# Holds only tlsight.common and tlsight.web: no worker, TLS-check or SMTP code.
 # Non-root UID 10001; Compose adds read_only, tmpfs /tmp, cap_drop ALL, no-new-privileges.
 FROM python:3.14-slim@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58
 
@@ -26,9 +26,9 @@ RUN pip install --require-hashes -r /tmp/requirements.txt \
     && pip uninstall -y pip
 
 WORKDIR /app
-COPY src/ssl_monitor/__init__.py ssl_monitor/__init__.py
-COPY src/ssl_monitor/common ssl_monitor/common
-COPY src/ssl_monitor/web ssl_monitor/web
+COPY src/tlsight/__init__.py tlsight/__init__.py
+COPY src/tlsight/common tlsight/common
+COPY src/tlsight/web tlsight/web
 # Byte-code at build time: the root filesystem is read-only at runtime.
 RUN python -m compileall -q /app
 
@@ -43,15 +43,15 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # Gunicorn logs to stdout only; app.log and access.log are written by the app.
 CMD ["gunicorn", "--workers", "1", "--worker-class", "gthread", "--threads", "8", \
      "--bind", "0.0.0.0:8000", "--timeout", "60", "--graceful-timeout", "30", \
-     "--keep-alive", "5", "--worker-tmp-dir", "/tmp", "ssl_monitor.web.wsgi:app"]
+     "--keep-alive", "5", "--worker-tmp-dir", "/tmp", "tlsight.web.wsgi:app"]
 
 # Build metadata last (changes on every commit; keeps the layers above cached).
 ARG GIT_COMMIT=""
 ARG BUILD_DATE=""
 ENV GIT_COMMIT=${GIT_COMMIT} \
     BUILD_DATE=${BUILD_DATE}
-LABEL org.opencontainers.image.title="ssl-monitor-web" \
-      org.opencontainers.image.source="https://github.com/stepaahip/ssl-expiry-monitor" \
+LABEL org.opencontainers.image.title="tlsight-web" \
+      org.opencontainers.image.source="https://github.com/stepaahip/tlsight" \
       org.opencontainers.image.revision="${GIT_COMMIT}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
       org.opencontainers.image.licenses="MIT"

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TLSight</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script src="{{ url_for('static', filename='common.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+<main class="container">
+  <header class="page-header">
+    <div class="header-main">
+      <h1><a href="/" class="brand" title="TLSight: TLS certificate expiry and trust monitor"><img src="{{ url_for('static', filename='logo.svg') }}" alt="TLSight" width="217" height="72"></a></h1>
+      <div class="muted small header-stats"><span id="statusText">loading…</span><span id="workerText"></span></div>
+    </div>
+    <div class="header-side">
+      <div class="muted small" id="appVersion">{{ app_version }}</div>
+      <a class="btn btn-outline btn-sm" href="/metrics" target="_blank" rel="noopener">Metrics ↗</a>
+    </div>
+  </header>
+
+  <div id="workerAlert" class="message error" role="alert" hidden></div>
+
+  <div id="message" class="message" role="status" hidden>
+    <span id="messageText"></span>
+    <button type="button" class="message-close" id="messageClose" aria-label="Close">×</button>
+  </div>
+
+  <section class="card">
+    <form id="addForm" class="add-form" autocomplete="off">
+      <label class="field field-host">
+        <span>Host</span>
+        <input id="hostInput" class="input" placeholder="example.com" maxlength="255" required>
+      </label>
+      <label class="field field-port">
+        <span>Port</span>
+        <input id="portInput" class="input" value="443" inputmode="numeric" maxlength="5">
+      </label>
+      <label class="field field-ip">
+        <span>Connect IP (optional)</span>
+        <input id="ipInput" class="input" placeholder="1.2.3.4" maxlength="45">
+      </label>
+      <div class="field field-ca">
+        <span>Custom CA (optional)</span>
+        <input type="file" id="addCaFile" accept=".pem,.crt,.cer,.der" hidden>
+        <div class="ca-pick">
+          <button type="button" class="btn btn-outline" id="addCaBtn"
+                  title="PEM with 1-5 certificates or one DER; each a CA certificate or the server's self-signed certificate. The endpoint is then verified against it only.">Choose file…</button>
+          <button type="button" class="btn btn-outline" id="addCaClear" aria-label="Do not use a custom CA" hidden>×</button>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary" id="addBtn">Add</button>
+    </form>
+    <div class="file-actions">
+      <input type="file" id="importFile" accept=".csv,text/csv,text/plain" hidden>
+      <button type="button" class="btn btn-outline btn-sm" id="importBtn"
+              data-max-rows="{{ import_max_rows }}" data-max-bytes="{{ import_max_kib * 1024 }}">Import CSV</button>
+      <span class="info" tabindex="0" aria-label="CSV import format" title="CSV import format
+• One endpoint per line: host;port;connect_ip
+• port is optional (default 443), connect_ip is optional
+• Separator: semicolon or comma
+• Optional header line: host;port;connect_ip
+• Empty lines and lines starting with # are skipped
+• At most {{ import_max_rows }} rows and {{ import_max_kib }} KiB, UTF-8
+• Rules as for Add: allowed ports, no private or local addresses
+• Duplicates are reported, not added twice
+• New endpoints are checked in the background">ⓘ</span>
+      <a class="btn btn-outline btn-sm" id="exportBtn" href="/api/endpoints/export.csv" download>Export CSV</a>
+    </div>
+  </section>
+
+  <section class="card">
+    <input id="searchInput" type="search" class="input input-sm search"
+           placeholder="Search host, IP, subject, issuer, error…" aria-label="Search">
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+        <tr>
+          <th>#</th>
+          <th><button type="button" class="sort-btn" data-sort="host">Host</button></th>
+          <th><button type="button" class="sort-btn" data-sort="port">Port</button></th>
+          <th><button type="button" class="sort-btn" data-sort="connect_ip">Connect IP</button></th>
+          <th><button type="button" class="sort-btn" data-sort="days">Days left</button></th>
+          <th>Last checked (UTC)</th>
+          <th>Subject</th>
+          <th>Issuer</th>
+          <th>Enabled</th>
+          <th>Actions</th>
+        </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div id="emptyText" class="muted small" hidden>No endpoints match the search.</div>
+  </section>
+  {% include "_footer.html" %}
+</main>
+
+<button type="button" id="toTop" class="btn btn-secondary to-top" aria-label="Back to top">↑ Top</button>
+</body>
+</html>

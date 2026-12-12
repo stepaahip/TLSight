@@ -26,7 +26,7 @@ scripts/dev.sh ruff format .           # format in place
 
 ```bash
 ruff check . && ruff format --check .
-pytest --cov --cov-report=term-missing        # coverage of src/ssl_monitor only
+pytest --cov --cov-report=term-missing        # coverage of src/tlsight only
 ```
 
 Lint suppressions: `# noqa: S...` plus a comment explaining why.
@@ -37,8 +37,8 @@ docker run --rm -v "$PWD":/repo ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --re
 
 # Dockerfile misconfiguration scan and image scan
 docker run --rm -v "$PWD":/src:ro -w /src aquasec/trivy:0.77.0 config --ignorefile .trivyignore .
-docker build -f docker/web.Dockerfile -t ssl-monitor-web:local .   # also worker, edge/Dockerfile
-docker save ssl-monitor-web:local -o /tmp/image.tar
+docker build -f docker/web.Dockerfile -t tlsight-web:local .   # also worker, edge/Dockerfile
+docker save tlsight-web:local -o /tmp/image.tar
 docker run --rm -v /tmp:/w aquasec/trivy:0.77.0 image --input /w/image.tar \
   --severity HIGH,CRITICAL --ignore-unfixed
 ```
@@ -82,9 +82,9 @@ real host.
 ## Layout
 
 ```text
-src/ssl_monitor/common/   config, DB connections, IPC protocol, logging, version
-src/ssl_monitor/web/      Flask app, queries, metrics, templates/, static/
-src/ssl_monitor/worker/   loop, checker, targets, x509, alerts, mailer, requests, migrations/
+src/tlsight/common/   config, DB connections, IPC protocol, logging, version
+src/tlsight/web/      Flask app, queries, metrics, templates/, static/
+src/tlsight/worker/   loop, checker, targets, x509, alerts, mailer, requests, migrations/
 tests/                    pytest; generated certificates, local TLS and SMTP servers
 docker/                   web.Dockerfile, worker.Dockerfile, edge/ (Dockerfile, haproxy.cfg)
 requirements/             *.in (direct deps) and hashed *.txt

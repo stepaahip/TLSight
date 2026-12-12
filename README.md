@@ -1,4 +1,8 @@
-# SSL Expiry Monitor
+# TLSight
+
+<p align="center"><img src="docs/assets/logo.svg" alt="TLSight" height="72"></p>
+
+**TLS certificate expiry and trust monitor.** (Named "SSL Expiry Monitor" before v0.4.0.)
 
 A small self-hosted service that watches the TLS certificates of a handful of endpoints
 (designed for ~10–15), shows their details, and sends email alerts before they expire.
@@ -10,7 +14,7 @@ It also exports Prometheus metrics.
 > **No authentication yet.** The UI is published on `127.0.0.1` only. Do not expose it to a
 > network until the reverse proxy with authentication (roadmap, Phase 9) is in place.
 
-## Current state (v0.3.x)
+## Current state (v0.4.x)
 
 Three containers: **edge** (HAProxy, the only published port, `127.0.0.1:8080`), **web**
 (Flask UI and API, read-only database, no internet, no secrets) and **worker** (scheduled and
@@ -86,7 +90,7 @@ docker compose --profile tools run --rm sqlite   # read-only SQL shell
 | [docs/roadmap.md](docs/roadmap.md) | Development plan and status |
 | [docs/legacy-notes.md](docs/legacy-notes.md) | What the v0.1.x code actually does (input for migrations) |
 | [docs/configuration.md](docs/configuration.md) | Environment variables and secrets |
-| [docs/operations.md](docs/operations.md) | Test email, alert delivery, backup and restore |
+| [docs/operations.md](docs/operations.md) | Test email, alert delivery, backup and restore, upgrade from `ssl-monitor` |
 | [docs/metrics.md](docs/metrics.md) | Prometheus series and example alert rules |
 | [docs/development.md](docs/development.md) | Local setup, tests, dependency updates |
 | `docs/releasing.md` | Release process and image verification (Phase 8) |

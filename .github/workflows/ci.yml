@@ -104,12 +104,12 @@ jobs:
           persist-credentials: false
 
       - name: Build image
-        run: docker build -f "${{ matrix.dockerfile }}" -t "ssl-monitor-${{ matrix.image }}:ci" .
+        run: docker build -f "${{ matrix.dockerfile }}" -t "tlsight-${{ matrix.image }}:ci" .
 
       - name: Save image
         run: |
           mkdir -p scan
-          docker save "ssl-monitor-${{ matrix.image }}:ci" -o scan/image.tar
+          docker save "tlsight-${{ matrix.image }}:ci" -o scan/image.tar
 
       - name: Trivy SARIF (artifact; Code scanning is not available on this plan, D22)
         run: |

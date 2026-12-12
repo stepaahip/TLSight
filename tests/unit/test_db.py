@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from ssl_monitor.common.db import connect_ro, connect_rw
+from tlsight.common.db import connect_ro, connect_rw
 
 
 @pytest.fixture

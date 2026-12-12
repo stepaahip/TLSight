@@ -10,10 +10,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from ssl_monitor.common.db import connect_rw
-from ssl_monitor.worker import store
-from ssl_monitor.worker.checker import CheckResult, Trust
-from ssl_monitor.worker.x509 import chain_certs, parse_leaf
 from tests.conftest import make_cert
 from tests.unit.test_service import add
 from tests.unit.test_web import (  # noqa: F401 - env is a fixture
@@ -21,6 +17,10 @@ from tests.unit.test_web import (  # noqa: F401 - env is a fixture
     env,
     pending_requests,
 )
+from tlsight.common.db import connect_rw
+from tlsight.worker import store
+from tlsight.worker.checker import CheckResult, Trust
+from tlsight.worker.x509 import chain_certs, parse_leaf
 
 NOW = datetime.now(UTC)
 
