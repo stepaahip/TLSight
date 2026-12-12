@@ -27,7 +27,7 @@ from tlsight.common.config import ConfigError, WorkerConfig, load_worker_config
 from tlsight.common.db import connect_rw
 from tlsight.common.logs import LogSetupError, log_startup, setup_logging
 from tlsight.common.version import BuildInfo, build_info
-from tlsight.worker import store
+from tlsight.worker import mailer, store
 from tlsight.worker.migrate import MigrationError, backup, migrate, restore
 from tlsight.worker.requests import RequestProcessor
 from tlsight.worker.service import Worker
@@ -194,6 +194,10 @@ def _start(config: WorkerConfig) -> int:
     log_startup(log, "worker", build)
     for warning in config.startup_warnings():
         log.warning("event=config_warning %s", warning)
+    log.info("event=email_alerts state=%s", config.email_alerts_state())
+    if config.email_alerts and (problem := mailer.password_problem(config.smtp)):
+        # Found now, not at the first alert days later (e.g. secrets/ not readable by UID 10001)
+        log.warning("event=smtp_password_unusable error=%r", problem)
     return _run(config, build)
 
 
@@ -204,7 +208,9 @@ def _run(config: WorkerConfig, build: BuildInfo) -> int:
         log.error("event=migration_refused %s", exc)
         return 1
     with connect_rw(config.db_path) as conn:
-        store.record_start(conn, to_iso(utc_now()), build.version, build.commit)
+        store.record_start(
+            conn, to_iso(utc_now()), build.version, build.commit, config.email_alerts
+        )
     log.info("event=worker_ready schema_version=%s", version)
 
     stop = threading.Event()

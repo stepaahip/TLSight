@@ -1,39 +1,54 @@
-version: 2
+# Dependabot: once a week, opens pull requests with dependency updates.
+# CI runs on every such pull request; merge it when it is green.
+# Minor and patch updates are grouped into one pull request per ecosystem; major updates come
+# as separate pull requests (they may break things).
 
+version: 2
 updates:
+  # Python packages: updates requirements/*.in and regenerates the hashed lock files
   - package-ecosystem: pip
     directory: /requirements
     schedule:
       interval: weekly
+      day: monday
     groups:
-      pip-minor-patch:
+      python-packages:
         update-types: [minor, patch]
-    # Majors come as separate PRs (not grouped).
 
+  # Base images in the Dockerfiles (tag and digest)
   - package-ecosystem: docker
-    directory: /
+    directories: ["/docker", "/docker/edge"]
     schedule:
       interval: weekly
+      day: monday
     ignore:
-      # Python line held at 3.14.x (CLAUDE.md, roadmap D4).
+      # Python line held at 3.14.x (CLAUDE.md, roadmap D4)
       - dependency-name: python
-        update-types: [version-update:semver-major, version-update:semver-minor]
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # Stay on the HAProxy 3.4 LTS branch (odd minor versions are short-lived); moving to the
+      # next LTS is a manual decision
+      - dependency-name: haproxy
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
-      docker-minor-patch:
+      base-images:
         update-types: [minor, patch]
 
+  # Images in docker-compose.yml: our own images are skipped, their version is set by the
+  # release commit (docs/releasing.md). Kept for any third-party image added later.
   - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly
-    groups:
-      compose-minor-patch:
-        update-types: [minor, patch]
+      day: monday
+    ignore:
+      - dependency-name: "*tlsight*"
 
+  # Actions used in .github/workflows (pinned by commit SHA)
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+      day: monday
     groups:
-      actions-minor-patch:
+      github-actions:
         update-types: [minor, patch]

@@ -137,8 +137,27 @@ def test_startup_warnings():
     assert any("SMTP_TLS=none" in w for w in warnings)
 
 
-def test_warns_when_smtp_missing():
-    assert any("SMTP is not configured" in w for w in load_worker_config({}).startup_warnings())
+def test_email_alerts_switch():
+    smtp = {
+        "SMTP_HOST": "smtp.example.com",
+        "SMTP_FROM": "a@example.com",
+        "ALERT_TO": "b@example.com",
+    }
+
+    off_by_default = load_worker_config({})
+    on = load_worker_config(smtp)
+    paused = load_worker_config(smtp | {"EMAIL_ALERTS": "off"})
+
+    assert not off_by_default.email_alerts
+    assert off_by_default.email_alerts_state() == "off reason=SMTP_HOST_not_set"
+    assert not any("SMTP" in w for w in off_by_default.startup_warnings())  # off is a choice
+    assert on.email_alerts
+    assert on.email_alerts_state() == "on"
+    assert not paused.email_alerts
+    assert paused.smtp.enabled
+    assert paused.email_alerts_state() == "off reason=EMAIL_ALERTS=off"
+    with pytest.raises(ConfigError, match="EMAIL_ALERTS"):
+        load_worker_config(smtp | {"EMAIL_ALERTS": "yes"})
 
 
 def test_web_config():

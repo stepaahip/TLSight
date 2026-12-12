@@ -200,6 +200,20 @@ class WorkerConfig:
     alert_thresholds_days: tuple[int, ...] = DEFAULT_ALERT_THRESHOLDS_DAYS
     alert_error_after_failures: int = 3
     smtp: SmtpConfig = field(default_factory=SmtpConfig)
+    email_alerts_switch: bool = True  # EMAIL_ALERTS=on|off: pause emails, keep the SMTP setup
+
+    @property
+    def email_alerts(self) -> bool:
+        """Alert emails are sent: switched on and SMTP configured."""
+        return self.email_alerts_switch and self.smtp.enabled
+
+    def email_alerts_state(self) -> str:
+        """Why alert emails are on or off, for the startup log."""
+        if not self.email_alerts_switch:
+            return "off reason=EMAIL_ALERTS=off"
+        if not self.smtp.enabled:
+            return "off reason=SMTP_HOST_not_set"
+        return "on"
 
     def startup_warnings(self) -> list[str]:
         """Less safe options in use, logged as WARNING at startup (architecture §10)."""
@@ -209,8 +223,6 @@ class WorkerConfig:
             warnings.append(f"ALLOWED_PRIVATE_NETWORKS is set: checks may reach {nets}")
         if self.smtp.host and self.smtp.tls == "none":
             warnings.append("SMTP_TLS=none: SMTP credentials and alerts are sent in clear text")
-        if not self.smtp.enabled:
-            warnings.append("SMTP is not configured (SMTP_HOST, SMTP_FROM, ALERT_TO): no alerts")
         return warnings
 
 
@@ -324,6 +336,7 @@ def load_worker_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
         alert_thresholds_days=tuple(sorted(set(thresholds), reverse=True)),
         alert_error_after_failures=e.int("ALERT_ERROR_AFTER_FAILURES", 3, minimum=1, maximum=100),
         smtp=smtp,
+        email_alerts_switch=e.choice("EMAIL_ALERTS", "on", ("on", "off")) == "on",
     )
     _raise_if_errors(e)
     return config

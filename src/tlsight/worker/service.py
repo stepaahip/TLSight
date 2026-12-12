@@ -119,8 +119,17 @@ class Worker:
                             consecutive_failures=state.consecutive_failures or None,
                         ),
                     )
-                    store.queue_alert(conn, endpoint.id, event, subject, body, checked_at)
-                    alert_kind = event.kind
+                    if self.config.email_alerts:
+                        store.queue_alert(conn, endpoint.id, event, subject, body, checked_at)
+                        alert_kind = event.kind
+                    else:
+                        # The state above still advances: switching emails on later does not
+                        # send what happened while they were off.
+                        log.info(
+                            "event=alert_skipped endpoint_id=%s kind=%s reason=email_alerts_off",
+                            endpoint.id,
+                            event.kind,
+                        )
 
         days_left = result.leaf.days_left(now) if result.leaf else None
         log.info(
@@ -192,7 +201,10 @@ class Worker:
     # -- alerts ---------------------------------------------------------------------------
 
     def deliver_alerts(self) -> int:
-        """Send pending alerts. Returns the number sent."""
+        """Send pending alerts. Returns the number sent. Nothing is sent while alert emails are
+        off; alerts queued before stay pending until they are switched on again."""
+        if not self.config.email_alerts:
+            return 0
         with connect_rw(self.config.db_path) as conn:
             pending = store.pending_alerts(conn)
         sent = 0
@@ -202,7 +214,7 @@ class Worker:
                 self.send(self.config.smtp, alert.subject, alert.body)
             except mailer.MailError as exc:
                 expired = utc_now() - from_iso(alert.created_at) >= ALERT_RETRY_WINDOW
-                final = expired or not self.config.smtp.enabled
+                final = expired
                 with connect_rw(self.config.db_path) as conn:
                     store.mark_alert(
                         conn,

@@ -162,16 +162,42 @@ def test_retry_succeeds_without_duplicate(db, worker):
     assert rows(db, "SELECT status, attempts FROM alerts_sent") == [("sent", 2)]
 
 
-def test_smtp_not_configured_fails_without_retry(db, worker):
-    worker.config = replace(worker.config, smtp=SmtpConfig())
-    worker.send = FakeSender()
-    worker.send.error = "SMTP is not configured"
+@pytest.mark.parametrize(
+    "change", [{"smtp": SmtpConfig()}, {"email_alerts_switch": False}], ids=["no-smtp", "paused"]
+)
+def test_email_alerts_off_queue_nothing_but_keep_the_state(db, worker, caplog, change):
+    worker.config = replace(worker.config, **change)
     add(db, "a.test")
     worker.check.days = 10
+    caplog.set_level(logging.INFO)
 
     worker.run_cycle()
 
-    assert rows(db, "SELECT status, attempts FROM alerts_sent") == [("failed", 1)]
+    assert worker.send.sent == []
+    assert rows(db, "SELECT count(*) FROM alerts_sent") == [(0,)]
+    assert rows(db, "SELECT threshold_days FROM alert_state") == [(14,)]
+    assert "event=alert_skipped endpoint_id=1 kind=expiring reason=email_alerts_off" in caplog.text
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+    # switched on again: what happened while off is not sent, the next threshold is
+    worker.config = replace(worker.config, smtp=SMTP, email_alerts_switch=True)
+    worker.check.days = 6
+    worker.run_cycle()
+
+    assert worker.send.sent == ["[TLSight] Expiring in 6 days: a.test:443"]
+
+
+def test_alerts_queued_before_switching_off_wait(db, worker):
+    add(db, "a.test")
+    worker.check.days = 10
+    worker.send.error = "server down"
+    worker.run_cycle()
+    worker.config = replace(worker.config, email_alerts_switch=False)
+    worker.send.error = None
+
+    assert worker.deliver_alerts() == 0
+    assert worker.send.sent == []
+    assert rows(db, "SELECT status FROM alerts_sent") == [("pending",)]
 
 
 def test_error_state_after_three_failed_cycles_without_email(db, worker):

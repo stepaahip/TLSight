@@ -29,7 +29,7 @@ _EXPORT_SQL = "SELECT host, port, connect_ip FROM endpoints ORDER BY id"
 _ALERT_COUNTS_SQL = "SELECT status, count(*) AS n FROM alerts_sent GROUP BY status"
 
 _STATUS_SQL = """
-SELECT started_at, heartbeat_at, version, commit_sha,
+SELECT started_at, heartbeat_at, version, commit_sha, email_alerts,
        last_cycle_started_at, last_cycle_finished_at, last_cycle_checked
 FROM worker_status WHERE id = 1
 """

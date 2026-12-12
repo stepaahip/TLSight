@@ -22,6 +22,20 @@ scripts/dev.sh pytest -k config -q     # any command
 scripts/dev.sh ruff format .           # format in place
 ```
 
+## Running the stack from a checkout
+
+`docker-compose.yml` pulls the released images from GHCR. `docker-compose.dev.yml` builds them
+from the checkout instead, with local names (`tlsight-<component>:local`), so a local build never
+replaces a released tag:
+
+```bash
+GIT_COMMIT=$(git rev-parse --short HEAD) docker compose \
+  -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+```
+
+On a development host put `COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml` into `.env`
+once; then plain `docker compose ...` commands use both files.
+
 ## Checks (same as CI)
 
 ```bash
@@ -63,9 +77,11 @@ Trivy exceptions go to `.trivyignore` with a reason and `exp:` date.
 
 ## Updates (Dependabot)
 
-Weekly PRs for pip, Docker base images, Compose and GitHub Actions; minor and patch grouped,
-majors separate; Python held at 3.14.x. Dependabot does **not** update the Trivy and gitleaks
-image digests in `ci.yml` (`env:` values): update them by hand, e.g. monthly:
+Weekly PRs (Mondays) for pip, Docker base images, Compose and GitHub Actions; minor and patch
+grouped, majors separate; Python held at 3.14.x, HAProxy at the 3.4 LTS branch; our own images in
+`docker-compose.yml` are skipped (set by the release commit). Dependabot does **not** update the
+Trivy and gitleaks image digests in `ci.yml` and `release.yml` (`env:` values): update them by
+hand, e.g. monthly:
 
 ```bash
 docker buildx imagetools inspect aquasec/trivy:<version> | grep -m1 Digest

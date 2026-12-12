@@ -41,9 +41,12 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 
 # One Gunicorn worker (one writer per log file, architecture §11), threads for concurrency.
 # Gunicorn logs to stdout only; app.log and access.log are written by the app.
+# --no-control-socket: the control interface (Gunicorn 25+) is not used, and its socket in the
+# home directory cannot be created on the read-only root filesystem (ERROR at every start).
 CMD ["gunicorn", "--workers", "1", "--worker-class", "gthread", "--threads", "8", \
      "--bind", "0.0.0.0:8000", "--timeout", "60", "--graceful-timeout", "30", \
-     "--keep-alive", "5", "--worker-tmp-dir", "/tmp", "tlsight.web.wsgi:app"]
+     "--keep-alive", "5", "--worker-tmp-dir", "/tmp", "--no-control-socket", \
+     "tlsight.web.wsgi:app"]
 
 # Build metadata last (changes on every commit; keeps the layers above cached).
 ARG GIT_COMMIT=""

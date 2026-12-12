@@ -224,7 +224,8 @@ def test_main_starts_and_stops(monkeypatch, tmp_path):
     assert len(ran) == 1
     assert (tmp_path / "ipc" / "requests").is_dir()
     log_text = (tmp_path / "logs" / "worker.log").read_text()
-    assert "event=worker_ready schema_version=3" in log_text
+    assert "event=worker_ready schema_version=4" in log_text
+    assert "event=email_alerts state=off reason=SMTP_HOST_not_set" in log_text
     assert "event=stop component=worker" in log_text
 
 
@@ -338,3 +339,25 @@ def test_restore_refuses_foreign_files(monkeypatch, tmp_path, capsys, content, r
     assert worker_main.main(["restore", str(source)]) == 1
     assert reason in capsys.readouterr().err
     assert _hosts(db) == ["keep.test"]
+
+
+def test_unusable_smtp_password_file_is_reported_at_startup(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path, tmp_path / "ipc")
+    for name, value in {
+        "SMTP_HOST": "smtp.example.test",
+        "SMTP_USER": "me@example.test",
+        "SMTP_FROM": "me@example.test",
+        "ALERT_TO": "you@example.test",
+        "SMTP_PASSWORD_FILE": str(tmp_path / "missing" / "smtp_password"),
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(Loop, "run", lambda self: None)
+
+    try:
+        assert worker_main.main([]) == 0
+    finally:
+        _close_log_handlers()
+    log_text = (tmp_path / "logs" / "worker.log").read_text()
+    assert "event=email_alerts state=on" in log_text
+    assert "WARNING tlsight.worker event=smtp_password_unusable" in log_text
+    assert "No such file or directory" in log_text

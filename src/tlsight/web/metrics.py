@@ -29,6 +29,10 @@ _HELP = {
     ),
     "tlsight_endpoints": ("gauge", "Endpoints by state"),
     "tlsight_alerts": ("gauge", "Alert emails in the database by delivery status"),
+    "tlsight_email_alerts_enabled": (
+        "gauge",
+        "1 if the worker sends alert emails (EMAIL_ALERTS=on and SMTP set), 0 if not",
+    ),
     "tlsight_worker_heartbeat_timestamp_seconds": ("gauge", "Last worker heartbeat, Unix time"),
     "tlsight_worker_last_cycle_timestamp_seconds": (
         "gauge",
@@ -106,6 +110,8 @@ def render(
             samples["tlsight_alerts"].append(
                 ({"status": alert_status}, alerts.get(alert_status, 0))
             )
+    if status and status.get("email_alerts") is not None:
+        samples["tlsight_email_alerts_enabled"].append(({}, int(status["email_alerts"])))
     if status:
         samples["tlsight_worker_heartbeat_timestamp_seconds"].append(
             ({}, _ts(status["heartbeat_at"]))

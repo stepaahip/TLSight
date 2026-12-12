@@ -78,9 +78,10 @@ project, so the new stack starts with an empty `tlsight_data` volume. The old da
 docker compose -p ssl-monitor exec worker python -m ssl_monitor.worker backup
 docker compose -p ssl-monitor down        # no -v: the old volumes stay
 
-# 2. the new version: builds tlsight-*:local and starts with an empty database
+# 2. the new version, started with an empty database: released images (`docker compose up -d`)
+#    or, from a checkout, built locally with docker-compose.dev.yml (docs/development.md)
 git pull   # or: git checkout <the release tag>
-GIT_COMMIT=$(git rev-parse --short HEAD) docker compose up -d --build
+GIT_COMMIT=$(git rev-parse --short HEAD) docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 
 # 3. copy the old database into the new volume (the old volume is mounted read-only)
 docker compose stop worker web
