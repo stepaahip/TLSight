@@ -441,8 +441,8 @@ Branch `feature/phase6-reliability` (batch 3, D49).
       start (stderr only, it never opens `worker.log`). Verified:
       `test_second_worker_refuses_to_start_without_touching_the_log`; throwaway Compose stack.
 - [x] "Send test email" action: API only (`docs/operations.md`), the UI button is removed (D49).
-- [ ] Owner's host: a real test email through the API; `docker compose up -d --force-recreate`
-      sends nothing twice.
+- [x] Owner's host: a real test email through the API; `docker compose up -d --force-recreate`
+      sends nothing twice. Verified by the owner on 2026-12-11.
 
 Backup and restore (MVP criterion 6, D49):
 
@@ -455,7 +455,7 @@ Backup and restore (MVP criterion 6, D49):
       read-only root): backup with `exec`, copy to the host and back with `docker compose cp`,
       restore refused while the worker runs, a second worker refused, restore with `run`,
       the change after the backup is gone, `pre-restore` copy written.
-- [ ] The same on the owner's host.
+- [x] The same on the owner's host. Verified by the owner on 2026-12-11.
 
 ## Phase 7 — Observability
 
