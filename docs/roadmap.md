@@ -527,6 +527,8 @@ Backup and restore (MVP criterion 6, D49):
       `test_unusable_smtp_password_file_is_reported_at_startup`, `test_email_alerts_switch`,
       `test_email_alerts_state_on_about_and_metrics`; throwaway stack without `secrets/`.
 - [x] web: Gunicorn control socket disabled (ERROR line at every start on the read-only root).
+- [x] Owner's host: email on (About, test email, logs), then `EMAIL_ALERTS=off` (About shows
+      off; the hint moved to its own line after the owner's feedback). Confirmed 2026-12-11.
 - [ ] `v1.0.0-rc.1` (private): the pipeline end to end; pull on the owner's host.
 - [ ] Before each release tag: the owner rereads the documentation and READMEs.
 - [ ] Going public at a release candidate (`docs/releasing.md`), then a signed rc.
