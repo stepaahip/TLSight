@@ -14,7 +14,7 @@ It also exports Prometheus metrics.
 > **No authentication yet.** The UI is published on `127.0.0.1` only. Do not expose it to a
 > network until the reverse proxy with authentication (roadmap, Phase 9) is in place.
 
-## Current state (v0.3.x)
+## Current state (v0.4.x)
 
 Three containers: **edge** (HAProxy, the only published port, `127.0.0.1:8080`), **web**
 (Flask UI and API, read-only database, no internet, no secrets) and **worker** (scheduled and

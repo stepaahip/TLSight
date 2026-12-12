@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
 ### Added
 
 - About page (`/about`): what TLSight is for, what it does, links to the documentation on
@@ -205,7 +207,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Legacy baseline before the restructuring: Flask web + scheduler container, SQLite, TLS expiry
 checks, email alerts, Prometheus metrics. See `docs/legacy-notes.md`.
 
-[Unreleased]: https://github.com/stepaahip/ssl-expiry-monitor/compare/v0.3.0...HEAD
-[0.3.0]: https://github.com/stepaahip/ssl-expiry-monitor/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/stepaahip/ssl-expiry-monitor/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/stepaahip/ssl-expiry-monitor/releases/tag/v0.1.0
+[Unreleased]: https://github.com/stepaahip/tlsight/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/stepaahip/tlsight/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/stepaahip/tlsight/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/stepaahip/tlsight/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/stepaahip/tlsight/releases/tag/v0.1.0

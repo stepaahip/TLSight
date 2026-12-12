@@ -494,7 +494,8 @@ Backup and restore (MVP criterion 6, D49):
 - [x] Upgrade step 1 names the old project (`-p ssl-monitor`): on the owner's host the new
       branch was already checked out, so plain `docker compose exec/down` addressed the new
       project and the old stack kept the subnets (`Pool overlaps`). No data was touched.
-- [ ] Owner's host: the upgrade steps from `docs/operations.md` on the real data.
+- [x] Owner's host: the upgrade steps from `docs/operations.md` on the real data; logo, About,
+      footer, copy buttons, action labels. Confirmed by the owner (2026-12-11).
 - [ ] Owner: rename the GitHub repository to `tlsight`, set the social preview image
       (`docs/assets/social-preview.png`), update the local `origin` URL.
 
@@ -520,6 +521,15 @@ Backup and restore (MVP criterion 6, D49):
       one long list. To decide before the work starts: one group per endpoint or tags, a group
       column in CSV import/export, per-group alert recipients, a group page vs a filter on
       the main page, group in metrics labels.
+- [ ] Settings page (owner request 2026-12-11): change settings in the UI instead of `.env`.
+      Candidates: theme (light / dark / system), history retention (`CHECK_RETENTION_DAYS`),
+      check interval, alert thresholds, alert recipients, page size. To decide before the work
+      starts: which settings move to the UI (secrets never do; SMTP server and network policy
+      probably stay in `.env`), whether a UI value overrides `.env` or `.env` only gives the
+      default, and validation limits. Constraints: web is read-only, so a change is a request
+      file validated and applied by the worker into a `settings` table (new migration), logged
+      with old and new values; the theme alone may stay in the browser (`localStorage`, no
+      server change).
 - [ ] Domain security checks (owner request 2026-12-11): for the domain of each endpoint,
       report missing or unexpected records and listings, shown on the endpoint page (not
       emailed at first). Candidates: CAA (missing, or the current issuer not allowed), DNSSEC
