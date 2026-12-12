@@ -45,6 +45,11 @@ def password_problem(smtp: SmtpConfig) -> str | None:
     return None
 
 
+def _tls_context() -> ssl.SSLContext:
+    """Verifying context (system CAs, host name check); tests trust their own CA here."""
+    return ssl.create_default_context()
+
+
 def send(smtp: SmtpConfig, subject: str, body: str) -> None:
     if not smtp.enabled:
         raise MailError("SMTP is not configured (SMTP_HOST, SMTP_FROM, ALERT_TO)")
@@ -58,7 +63,7 @@ def send(smtp: SmtpConfig, subject: str, body: str) -> None:
     message["Message-ID"] = make_msgid(domain=(smtp.mail_from or "localhost").split("@")[-1])
     message.set_content(body)
 
-    context = ssl.create_default_context()
+    context = _tls_context()
     try:
         if smtp.tls == "ssl":
             client: smtplib.SMTP = smtplib.SMTP_SSL(
@@ -68,7 +73,7 @@ def send(smtp: SmtpConfig, subject: str, body: str) -> None:
             client = smtplib.SMTP(smtp.host, smtp.port, timeout=smtp.timeout_seconds)
         with client:
             client.ehlo()
-            if smtp.tls == "starttls":
+            if smtp.tls != "ssl":  # never plain text: STARTTLS is required (roadmap D52)
                 client.starttls(context=context)
                 client.ehlo()
             if password is not None:

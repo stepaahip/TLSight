@@ -37,10 +37,12 @@ Web has no SMTP, network or secret settings by design.
 
 ## Worker
 
+Variables marked **Settings page** can also be set in the UI (next section).
+
 | Variable | Default | Notes |
 |---|---|---|
-| `CHECK_INTERVAL_SECONDS` | `43200` (12 h) | 60 s … 7 days (roadmap D27) |
-| `CHECK_RETENTION_DAYS` | `365` | check history kept, 7 … 3650 days; deleted once a day, each endpoint's latest check is kept; unused certificates go with it (D46) |
+| `CHECK_INTERVAL_SECONDS` | `43200` (12 h) | **Settings page** (in hours, 1 … 168). 60 s … 7 days (roadmap D27) |
+| `CHECK_RETENTION_DAYS` | `365` | **Settings page**. Check history kept, 7 … 3650 days; deleted once a day and right after it is lowered on the Settings page; each endpoint's latest check is kept; unused certificates go with it (D46) |
 | `RUN_ON_STARTUP` | `true` | check all endpoints right after start |
 | `CONNECT_TIMEOUT_SECONDS` | `5` | TCP connect, 1 … 60 |
 | `HANDSHAKE_TIMEOUT_SECONDS` | `5` | TLS handshake, 1 … 60 |
@@ -50,26 +52,48 @@ Web has no SMTP, network or secret settings by design.
 | `MAX_ENDPOINTS` | `1000` | total endpoints; add and CSV import beyond it are denied (1 … 100000) |
 | `REQUEST_TTL_SECONDS` | `60` | older request files are rejected |
 | `RESULT_TTL_SECONDS` | `120` | unread result files are deleted after this |
-| `ALERT_THRESHOLDS_DAYS` | `30,14,7,1` | days before expiry (D16) |
+| `ALERT_THRESHOLDS_DAYS` | `30,14,7,1` | **Settings page**. Days before expiry (D16), 1 … 365 each |
 | `ALERT_ERROR_AFTER_FAILURES` | `3` | consecutive failed checks before the `error` state (shown in the UI and metrics; no email, D45) |
+| `THEME` | `system` | **Settings page**. UI colours: `system` (follows the browser), `light`, `dark`. Set on the worker: web has no settings of its own and reads the theme from the database |
+
+### Settings page
+
+**Settings** (next to *Metrics* on the main page) shows and changes these variables:
+`THEME`, `CHECK_INTERVAL_SECONDS`, `CHECK_RETENTION_DAYS`, `EMAIL_ALERTS`, `SMTP_FROM`,
+`ALERT_TO`, `ALERT_THRESHOLDS_DAYS` (roadmap D52).
+
+- `.env` gives the default; a value saved on the page overrides it and is kept in the
+  database (`ui_settings`), so it survives restarts and upgrades. Each field shows its source
+  (*set here*, *from .env*, *default*); **Reset to .env** removes the saved value.
+- The worker validates a saved value exactly like the environment variable (same ranges and
+  formats) and applies it at once: a new check interval also moves the current wait, a lower
+  retention deletes old checks right away. Every change is logged as
+  `event=settings_changed key=... old=... new=...`.
+- If saved values no longer fit `.env` at startup (e.g. after a manual edit), the worker logs
+  an ERROR `event=settings_invalid`, starts with `.env` alone and the page shows the reason.
+- The SMTP connection (`SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USER`, the password file) is
+  shown read-only and stays in `.env`; **Send test email** sends to the saved recipients.
 
 ### Email alerts (optional)
 
 Email alerts are off until `SMTP_HOST`, `SMTP_FROM` and `ALERT_TO` are set; nothing else is
-needed to run TLSight without them. While they are off, alerts are not queued (INFO
-`event=alert_skipped`), and switching them on later does not send what happened meanwhile.
-The state is shown on the About page and as `tlsight_email_alerts_enabled` in `/metrics`.
+needed to run TLSight without them. `SMTP_HOST` goes to `.env`; the sender, the recipients and
+the on/off switch may be set there or on the Settings page. With `SMTP_HOST` but without a
+sender or recipients the worker starts with email off and a WARNING. While email is off,
+alerts are not queued (INFO `event=alert_skipped`), and switching it on later does not send
+what happened meanwhile. The state is shown on the Settings and About pages and as
+`tlsight_email_alerts_enabled` in `/metrics`.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `EMAIL_ALERTS` | `on` | `off` pauses alert emails and keeps the SMTP settings; the test email still works |
+| `EMAIL_ALERTS` | `on` | **Settings page**. `off` pauses alert emails and keeps the SMTP settings; the test email still works |
 | `SMTP_HOST` | unset | unset → no alert emails (INFO `event=email_alerts state=off` at startup) |
 | `SMTP_PORT` | `587` | |
-| `SMTP_TLS` | `starttls` | `starttls` (587), `ssl` (465), `none` (**WARNING**: clear text) |
+| `SMTP_TLS` | `starttls` | `starttls` (587) or `ssl` (465). There is no plain-text mode: `none` stops the worker with an error, and a server that does not offer STARTTLS is refused. The server certificate is always verified |
 | `SMTP_USER` | unset | login is skipped when unset (no password file needed); when set, the password file must be readable (WARNING `event=smtp_password_unusable` at startup otherwise) |
 | `SMTP_PASSWORD_FILE` | `/run/secrets/smtp_password` | `secrets/smtp_password` on the host, mounted read-only into the worker only; read when sending |
-| `SMTP_FROM` | unset | required with `SMTP_HOST` |
-| `ALERT_TO` | unset | comma-separated recipients; required with `SMTP_HOST` |
+| `SMTP_FROM` | unset | **Settings page**. Sender address; needed for email alerts |
+| `ALERT_TO` | unset | **Settings page**. Comma-separated recipients; needed for email alerts |
 | `SMTP_TIMEOUT_SECONDS` | `15` | |
 
 Gmail: `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_TLS=starttls`, `SMTP_USER=<address>`,

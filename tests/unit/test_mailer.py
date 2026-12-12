@@ -4,7 +4,7 @@ import ssl
 import pytest
 
 from tests.conftest import make_cert
-from tests.smtp_server import LocalSmtpServer
+from tests.smtp_server import LocalSmtpServer, trusted_starttls
 from tests.tls_server import write_cert_and_key
 from tlsight.common.config import SmtpConfig
 from tlsight.worker.mailer import MailError, send
@@ -14,7 +14,7 @@ def smtp(port, **kw):
     base = {
         "host": "127.0.0.1",
         "port": port,
-        "tls": "none",
+        "tls": "starttls",
         "mail_from": "monitor@example.test",
         "alert_to": ("a@example.test", "b@example.test"),
         "timeout_seconds": 5,
@@ -22,8 +22,13 @@ def smtp(port, **kw):
     return SmtpConfig(**{**base, **kw})
 
 
-def test_sends_message():
-    with LocalSmtpServer() as server:
+@pytest.fixture
+def tls(tmp_path, monkeypatch):
+    return trusted_starttls(tmp_path, monkeypatch)
+
+
+def test_sends_message(tls):
+    with LocalSmtpServer(tls_context=tls) as server:
         send(smtp(server.port), "[TLSight] EXPIRED: example.test:443", "body text\n")
 
     [message] = server.messages
@@ -33,21 +38,24 @@ def test_sends_message():
     assert server.logins == []
 
 
-def test_login_with_password_file(tmp_path):
+def test_login_with_password_file(tmp_path, tls):
     secret = tmp_path / "smtp_password"
     secret.write_text("app-password\n")
 
-    with LocalSmtpServer() as server:
+    with LocalSmtpServer(tls_context=tls) as server:
         send(smtp(server.port, user="me@example.test", password_file=str(secret)), "s", "b")
 
     assert server.logins == [("me@example.test", "app-password")]
 
 
-def test_auth_failure_hides_password(tmp_path):
+def test_auth_failure_hides_password(tmp_path, tls):
     secret = tmp_path / "smtp_password"
     secret.write_text("app-password")
 
-    with LocalSmtpServer(reject_auth=True) as server, pytest.raises(MailError) as info:
+    with (
+        LocalSmtpServer(tls_context=tls, reject_auth=True) as server,
+        pytest.raises(MailError) as info,
+    ):
         send(smtp(server.port, user="me@example.test", password_file=str(secret)), "s", "b")
 
     assert str(info.value) == "SMTP authentication failed (535)"
@@ -97,3 +105,15 @@ def test_empty_password_file_fails_before_connecting(tmp_path):
     with pytest.raises(MailError, match=r"password file .* is empty"):
         # Port 9 (discard) would refuse; the error proves no connection was attempted.
         send(smtp(9, user="me@example.test", password_file=str(secret)), "s", "b")
+
+
+def test_server_without_starttls_is_refused(tmp_path):
+    """No plain-text fallback: a server that does not offer STARTTLS gets nothing."""
+    secret = tmp_path / "smtp_password"
+    secret.write_text("app-password")
+
+    with LocalSmtpServer() as server, pytest.raises(MailError, match="SMTPNotSupportedError"):
+        send(smtp(server.port, user="me@example.test", password_file=str(secret)), "s", "b")
+
+    assert server.logins == []
+    assert server.messages == []

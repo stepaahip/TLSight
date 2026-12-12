@@ -88,6 +88,21 @@ def worker_status(conn: sqlite3.Connection, now: datetime | None = None) -> dict
     return status
 
 
+_SETTINGS_SQL = "SELECT settings_json FROM worker_status WHERE id = 1"
+
+
+def settings(conn: sqlite3.Connection) -> dict[str, Any] | None:
+    """Effective settings published by the worker (roadmap D52); None until it reports."""
+    row = conn.execute(_SETTINGS_SQL).fetchone()
+    if row is None or row["settings_json"] is None:
+        return None
+    try:
+        data = json.loads(row["settings_json"])
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get("values"), dict) else None
+
+
 # -- endpoint page (Phase 5, D25) -----------------------------------------------------------
 
 _ENDPOINT_SQL = """

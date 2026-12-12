@@ -22,7 +22,7 @@ from tlsight.common.config import WebConfig, load_web_config
 from tlsight.common.db import connect_ro
 from tlsight.common.logs import ACCESS_LOGGER, log_startup, setup_access_log, setup_logging
 from tlsight.common.version import COPYRIGHT_HOLDER, FIRST_YEAR, PROJECT_URL, build_info
-from tlsight.web import certfiles, csvfile, metrics, queries
+from tlsight.web import certfiles, csvfile, metrics, queries, settings_view
 
 log = logging.getLogger("tlsight.web")
 access_log = logging.getLogger(ACCESS_LOGGER)
@@ -174,7 +174,28 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
             "app_version": build.display(),
             "project_url": PROJECT_URL,
             "copyright": f"© {years} {COPYRIGHT_HOLDER}",
+            "theme": page_theme(),
         }
+
+    def page_theme() -> str:
+        """Theme from the Settings page (D52); "system" until the worker reports one."""
+        try:
+            with connect_ro(config.db_path) as conn:
+                return settings_view.theme(queries.settings(conn))
+        except sqlite3.Error:
+            return "system"
+
+    @app.get("/settings")
+    def settings_page() -> str:
+        with connect_ro(config.db_path) as conn:
+            data = queries.settings(conn)
+        return render_template(
+            "settings.html",
+            sections=settings_view.sections(data) if data else None,
+            smtp=(data or {}).get("smtp") or {},
+            email_state=settings_view.email_state((data or {}).get("email_alerts")),
+            error=(data or {}).get("error"),
+        )
 
     @app.get("/about")
     def about() -> str:
@@ -395,6 +416,14 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
     @app.post("/api/check")
     def adhoc_check() -> tuple[Response, int]:
         return submit("adhoc_check", _target_params(body()))
+
+    @app.post("/api/settings")
+    def set_settings() -> tuple[Response, int]:
+        # {"values": {KEY: "value" | null}}: null resets KEY to its .env value (D52).
+        data = body()
+        if set(data) != {"values"}:
+            raise ipc.RequestRejected('body must be {"values": {"KEY": "value" | null}}')
+        return submit("set_settings", {"values": data["values"]})
 
     @app.post("/api/test-email")
     def test_email() -> tuple[Response, int]:

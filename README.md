@@ -40,6 +40,8 @@ PKCS#7, ZIP) and the check history.
 - Email alerts on thresholds (default 30/14/7/1 days), on expiry and on recovery, without
   duplicates.
 - Prometheus metrics at `/metrics`.
+- Settings page: theme (light, dark, system), check interval, history retention and email
+  alert settings in the UI; `.env` gives the defaults.
 
 Each item is marked done in the roadmap only after it is verified.
 
@@ -76,7 +78,8 @@ docker compose up -d
 docker compose ps                         # edge, web and worker should be healthy
 ```
 
-Email alerts are optional (SMTP settings in `.env`, docs/configuration.md). To build from a
+Email alerts are optional: the SMTP server goes to `.env`, the sender, recipients and the
+on/off switch to `.env` or the Settings page (docs/configuration.md). To build from a
 checkout instead: `docker-compose.dev.yml`, see [docs/development.md](docs/development.md).
 
 Open <http://127.0.0.1:8080>.

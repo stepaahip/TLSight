@@ -260,3 +260,34 @@ def test_submit_refuses_request_over_4_kib(ipc_dir):
     with pytest.raises(ipc.RequestRejected, match="larger than 4096"):
         ipc.submit(ipc_dir, "import_endpoints", {"rows": rows}, now=NOW, max_pending=10)
     assert ipc.pending_count(ipc_dir) == 0
+
+
+# -- set_settings (D52) ------------------------------------------------------------------------
+
+
+def test_settings_shape_accepted():
+    values = {"ALERT_TO": "a@example.test", "THEME": None}
+
+    checked = ipc.validate_params("set_settings", {"values": values})
+
+    assert checked == {"values": {"THEME": None, "ALERT_TO": "a@example.test"}}
+
+
+@pytest.mark.parametrize(
+    ("values", "reason"),
+    [
+        ({}, "values must be a non-empty object"),
+        (["THEME"], "values must be a non-empty object"),
+        ({"SMTP_HOST": "evil.test"}, "unknown settings: SMTP_HOST"),
+        ({"SMTP_PASSWORD_FILE": "/etc/shadow"}, "unknown settings: SMTP_PASSWORD_FILE"),
+        ({"DB_PATH": "/data/other.db"}, "unknown settings: DB_PATH"),
+        ({"THEME": 1}, "values.THEME must be null or text"),
+        ({"EMAIL_ALERTS": True}, "values.EMAIL_ALERTS must be null or text"),
+        ({"THEME": "  "}, "values.THEME must be null or text"),
+        ({"ALERT_TO": "a" * 1025}, "values.ALERT_TO must be null or text"),
+        ({"SMTP_FROM": "a@b.test\nBcc: x@evil.test"}, "values.SMTP_FROM must be null or text"),
+    ],
+)
+def test_settings_shape_rejected(values, reason):
+    with pytest.raises(ipc.RequestRejected, match=re.escape(reason)):
+        ipc.validate_params("set_settings", {"values": values})

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="{{ theme }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -50,8 +50,9 @@
       <dt>Version</dt><dd>{{ app_version }}</dd>
       <dt>Email alerts</dt>
       <dd id="emailAlerts">{% if email_alerts is none %}unknown (the worker has not reported yet){% elif email_alerts %}on{% else %}off
-        <div class="muted small">Please set <code>SMTP_*</code> and <code>EMAIL_ALERTS=on</code>
-          (<a href="{{ project_url }}/blob/main/docs/configuration.md" target="_blank" rel="noopener">configuration ↗</a>)</div>{% endif %}</dd>
+        <div class="muted small">Please set <code>SMTP_*</code> in <code>.env</code>
+          (<a href="{{ project_url }}/blob/main/docs/configuration.md#email-alerts-optional" target="_blank" rel="noopener">configuration ↗</a>)
+          and switch them on in <a href="/settings">Settings</a></div>{% endif %}</dd>
     </dl>
   </section>
 

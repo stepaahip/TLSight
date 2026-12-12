@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 
@@ -36,14 +36,23 @@ class Worker:
     config: WorkerConfig
     check: Checker = run_check
     send: Sender = mailer.send
+    # The process environment the configuration was loaded from; Settings page values are
+    # applied on top of it (roadmap D52). env_config: the configuration without them.
+    env: Mapping[str, str] = field(default_factory=dict)
+    env_config: WorkerConfig | None = None
     policy: TargetPolicy = field(init=False)
     timeouts: Timeouts = field(init=False)
 
     def __post_init__(self) -> None:
-        self.policy = TargetPolicy.from_config(self.config)
-        self.timeouts = Timeouts(
-            self.config.connect_timeout_seconds, self.config.handshake_timeout_seconds
-        )
+        if self.env_config is None:
+            self.env_config = self.config
+        self.reconfigure(self.config)
+
+    def reconfigure(self, config: WorkerConfig) -> None:
+        """Use a new effective configuration (Settings page); takes effect at once."""
+        self.config = config
+        self.policy = TargetPolicy.from_config(config)
+        self.timeouts = Timeouts(config.connect_timeout_seconds, config.handshake_timeout_seconds)
 
     # -- checks ---------------------------------------------------------------------------
 

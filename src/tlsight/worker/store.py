@@ -259,6 +259,14 @@ def record_start(
     )
 
 
+def record_settings(conn: sqlite3.Connection, settings_json: str, email_alerts: bool) -> None:
+    """Effective settings for the Settings page and the email state (roadmap D52)."""
+    conn.execute(
+        "UPDATE worker_status SET settings_json = ?, email_alerts = ? WHERE id = 1",
+        (settings_json, int(email_alerts)),
+    )
+
+
 def record_heartbeat(conn: sqlite3.Connection, now: str) -> None:
     conn.execute("UPDATE worker_status SET heartbeat_at = ? WHERE id = 1", (now,))
 

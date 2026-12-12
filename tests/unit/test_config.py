@@ -70,7 +70,8 @@ def test_worker_values():
         ({"ALLOWED_PRIVATE_NETWORKS": "8.8.8.0/24"}, "not a private network"),
         ({"ALLOWED_PRIVATE_NETWORKS": "10.29.0.1/16"}, "not a network in CIDR form"),
         ({"SMTP_TLS": "tls"}, "SMTP_TLS: 'tls' is not one of"),
-        ({"SMTP_HOST": "smtp.example.com"}, "SMTP_FROM and ALERT_TO are required"),
+        ({"SMTP_TLS": "none"}, "SMTP_TLS: 'none' is not supported"),
+        ({"SMTP_TLS": "NONE"}, "clear text"),
         ({"ALERT_TO": "not-an-email"}, "not an email address"),
         ({"RUN_ON_STARTUP": "maybe"}, "not a boolean"),
         ({"DB_PATH": "data/app.db"}, "must be an absolute path"),
@@ -125,16 +126,11 @@ def test_startup_warnings():
     c = load_worker_config(
         {
             "ALLOWED_PRIVATE_NETWORKS": "10.29.0.0/16",
-            "SMTP_HOST": "smtp.example.com",
-            "SMTP_TLS": "none",
-            "SMTP_FROM": "m@example.com",
-            "ALERT_TO": "a@example.com",
         }
     )
 
     warnings = c.startup_warnings()
     assert any("10.29.0.0/16" in w for w in warnings)
-    assert any("SMTP_TLS=none" in w for w in warnings)
 
 
 def test_email_alerts_switch():
@@ -158,6 +154,21 @@ def test_email_alerts_switch():
     assert paused.email_alerts_state() == "off reason=EMAIL_ALERTS=off"
     with pytest.raises(ConfigError, match="EMAIL_ALERTS"):
         load_worker_config(smtp | {"EMAIL_ALERTS": "yes"})
+
+
+@pytest.mark.parametrize(
+    ("missing", "state"),
+    [("SMTP_FROM", "off reason=SMTP_FROM_not_set"), ("ALERT_TO", "off reason=ALERT_TO_not_set")],
+)
+def test_smtp_host_without_sender_or_recipients_starts_with_email_off(missing, state):
+    """They may be set on the Settings page (D52): a WARNING, not a startup error."""
+    env = {"SMTP_HOST": "smtp.example.com", "SMTP_FROM": "a@example.com", "ALERT_TO": "b@x.com"}
+    del env[missing]
+
+    config = load_worker_config(env)
+
+    assert config.email_alerts_state() == state
+    assert any("SMTP_FROM or ALERT_TO is not" in w for w in config.startup_warnings())
 
 
 def test_web_config():

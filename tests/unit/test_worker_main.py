@@ -224,7 +224,7 @@ def test_main_starts_and_stops(monkeypatch, tmp_path):
     assert len(ran) == 1
     assert (tmp_path / "ipc" / "requests").is_dir()
     log_text = (tmp_path / "logs" / "worker.log").read_text()
-    assert "event=worker_ready schema_version=4" in log_text
+    assert "event=worker_ready schema_version=5" in log_text
     assert "event=email_alerts state=off reason=SMTP_HOST_not_set" in log_text
     assert "event=stop component=worker" in log_text
 

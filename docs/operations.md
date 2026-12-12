@@ -5,8 +5,9 @@ started Compose.
 
 ## Test email
 
-The UI has no test email button (it was temporary, D41). Check the SMTP setup through the API;
-the email goes to `ALERT_TO` only:
+**Settings → Send test email** checks the SMTP setup with the saved settings (roadmap D52);
+the email goes to the recipients (`ALERT_TO`) only, and the page shows the SMTP error if it
+fails. The same through the API:
 
 ```bash
 curl -s -X POST -H 'X-Requested-By: tlsight' -H 'Content-Type: application/json' \

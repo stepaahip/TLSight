@@ -1,6 +1,7 @@
 """Worker process: `python -m tlsight.worker`.
 
-Startup: config → logging → first log line and warnings → migrations → worker_status.
+Startup: config → logging → first log line → migrations → worker_status → Settings page values
+on top of the environment (roadmap D52) → warnings.
 Loop (no APScheduler, architecture §3): every second touch the heartbeat file and process
 request files (also between endpoints of a cycle); every CHECK_INTERVAL_SECONDS run a check
 cycle; retry pending alerts.
@@ -19,7 +20,7 @@ import sqlite3
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 
 from tlsight.common.clock import to_iso, utc_now
@@ -27,7 +28,7 @@ from tlsight.common.config import ConfigError, WorkerConfig, load_worker_config
 from tlsight.common.db import connect_rw
 from tlsight.common.logs import LogSetupError, log_startup, setup_logging
 from tlsight.common.version import BuildInfo, build_info
-from tlsight.worker import mailer, store
+from tlsight.worker import mailer, settings, store
 from tlsight.worker.migrate import MigrationError, backup, migrate, restore
 from tlsight.worker.requests import RequestProcessor
 from tlsight.worker.service import Worker
@@ -56,13 +57,20 @@ class Loop:
         self.clock = clock
         self.heartbeat_file = heartbeat_file
         self.process_requests = process_requests or (lambda: None)
-        interval = worker.config.check_interval_seconds
         now = clock()
-        self.next_cycle = now if worker.config.run_on_startup else now + interval
+        # The next cycle is computed from the current interval each tick, so a new interval
+        # from the Settings page applies to the running wait (roadmap D52).
+        self.cycle_base = (
+            now - worker.config.check_interval_seconds if worker.config.run_on_startup else now
+        )
         self.next_db_heartbeat = now
         self.next_alert_retry = now + ALERT_RETRY_SECONDS
         self.next_retention = now
         self.backlog = False  # an unchecked endpoint was just checked: do not sleep
+
+    @property
+    def next_cycle(self) -> float:
+        return self.cycle_base + self.worker.config.check_interval_seconds
 
     def _housekeeping(self) -> None:
         """Heartbeat file, DB heartbeat (throttled), request files and one new endpoint.
@@ -85,7 +93,7 @@ class Loop:
         self._housekeeping()
         if now >= self.next_cycle:
             self.worker.run_cycle(self.stop, between=self._housekeeping)
-            self.next_cycle = self.clock() + self.worker.config.check_interval_seconds
+            self.cycle_base = self.clock()
             self.next_alert_retry = self.clock() + ALERT_RETRY_SECONDS
         elif now >= self.next_alert_retry:
             self.worker.deliver_alerts()
@@ -161,8 +169,9 @@ def _backup_command(config: WorkerConfig, command: str, file: str | None) -> int
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
+    env = dict(os.environ)  # Settings page values are applied on top of it (roadmap D52)
     try:
-        config: WorkerConfig = load_worker_config()
+        config: WorkerConfig = load_worker_config(env)
     except ConfigError as exc:
         print(f"ERROR {exc}", file=sys.stderr)
         return 2
@@ -172,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     # (one writing process per file, architecture §11), so it reports to stderr only.
     try:
         with worker_lock(config.db_path):
-            return _start(config)
+            return _start(config, env)
     except AlreadyRunning as exc:
         print(f"ERROR event=worker_already_running {exc}", file=sys.stderr)
         return 1
@@ -183,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
 
-def _start(config: WorkerConfig) -> int:
+def _start(config: WorkerConfig, env: Mapping[str, str]) -> int:
     try:
         setup_logging(config.log, "worker.log")
     except LogSetupError as exc:
@@ -192,25 +201,47 @@ def _start(config: WorkerConfig) -> int:
 
     build = build_info()
     log_startup(log, "worker", build)
+    return _run(config, env, build)
+
+
+def _apply_settings(
+    env_config: WorkerConfig, env: Mapping[str, str]
+) -> tuple[WorkerConfig, dict[str, str]]:
+    """Settings page values on top of the environment (D52). If they no longer fit the
+    environment (e.g. it changed), the environment alone applies and the page says why."""
+    with connect_rw(env_config.db_path) as conn:
+        overrides = settings.load(conn)
+    config, error = env_config, None
+    if overrides:
+        try:
+            config = settings.build(env, overrides)
+        except ConfigError as exc:
+            error = settings.error_text(exc)
+            log.error("event=settings_invalid using=env reason=%r", error)
+            overrides = {}
+    for key in overrides:
+        log.info("event=setting_from_ui key=%s value=%r", key, overrides[key])
+    description = settings.describe(env, env_config, config, overrides, error)
+    with connect_rw(config.db_path) as conn:
+        store.record_settings(conn, settings.to_json(description), config.email_alerts)
+    return config, overrides
+
+
+def _run(env_config: WorkerConfig, env: Mapping[str, str], build: BuildInfo) -> int:
+    try:
+        version = migrate(env_config.db_path)
+    except MigrationError as exc:
+        log.error("event=migration_refused %s", exc)
+        return 1
+    with connect_rw(env_config.db_path) as conn:
+        store.record_start(conn, to_iso(utc_now()), build.version, build.commit)
+    config, _ = _apply_settings(env_config, env)
     for warning in config.startup_warnings():
         log.warning("event=config_warning %s", warning)
     log.info("event=email_alerts state=%s", config.email_alerts_state())
     if config.email_alerts and (problem := mailer.password_problem(config.smtp)):
         # Found now, not at the first alert days later (e.g. secrets/ not readable by UID 10001)
         log.warning("event=smtp_password_unusable error=%r", problem)
-    return _run(config, build)
-
-
-def _run(config: WorkerConfig, build: BuildInfo) -> int:
-    try:
-        version = migrate(config.db_path)
-    except MigrationError as exc:
-        log.error("event=migration_refused %s", exc)
-        return 1
-    with connect_rw(config.db_path) as conn:
-        store.record_start(
-            conn, to_iso(utc_now()), build.version, build.commit, config.email_alerts
-        )
     log.info("event=worker_ready schema_version=%s", version)
 
     stop = threading.Event()
@@ -222,7 +253,7 @@ def _run(config: WorkerConfig, build: BuildInfo) -> int:
     signal.signal(signal.SIGTERM, request_stop)
     signal.signal(signal.SIGINT, request_stop)
 
-    worker = Worker(config)
+    worker = Worker(config, env=env, env_config=env_config)
     try:
         processor = RequestProcessor(worker, stop=stop)
     except OSError as exc:

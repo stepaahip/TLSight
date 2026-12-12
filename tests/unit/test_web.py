@@ -196,6 +196,13 @@ def test_add_writes_request(env):
             {"host": "a.test", "port": 8443, "connect_ip": "192.0.2.1"},
         ),
         ("post", "/api/test-email", None, "send_test_email", {}),
+        (
+            "post",
+            "/api/settings",
+            {"values": {"THEME": "dark", "ALERT_TO": None}},
+            "set_settings",
+            {"values": {"THEME": "dark", "ALERT_TO": None}},
+        ),
     ],
 )
 def test_actions_write_requests(env, method, url, body, action, params):
@@ -278,6 +285,7 @@ def test_state_change_needs_header(env):
         ("delete", "/api/endpoints/1"),
         ("patch", "/api/endpoints/1"),
         ("post", "/api/test-email"),
+        ("post", "/api/settings"),
     ]:
         r = getattr(client, method)(url, json={"host": "a.test"})
         assert r.status_code == 403
@@ -312,6 +320,9 @@ def test_state_change_needs_header(env):
             400,
             "unknown fields: x",
         ),
+        ("post", "/api/settings", {"json": {"THEME": "dark"}}, 400, '{"values"'),
+        ("post", "/api/settings", {"json": {"values": {"SMTP_HOST": "x"}}}, 400, "unknown"),
+        ("post", "/api/settings", {"json": {"values": {"THEME": False}}}, 400, "null or text"),
     ],
 )
 def test_bad_requests(env, method, url, kwargs, status, error):
@@ -585,7 +596,104 @@ def test_email_alerts_state_on_about_and_metrics(env, value, shown, metric):
 
     assert re.search(rf'<dd id="emailAlerts">{shown}', about)
     assert ("Please set <code>SMTP_*</code>" in about) == (value == 0)
+    assert ('switch them on in <a href="/settings">Settings</a>' in about) == (value == 0)
     if metric is None:
         assert "tlsight_email_alerts_enabled" not in text
     else:
         assert f"tlsight_email_alerts_enabled {metric}" in text
+
+
+# -- settings page (D52) ---------------------------------------------------------------------
+
+
+def _publish_settings(db, overrides, env=None):
+    from tlsight.common.config import load_worker_config
+    from tlsight.worker import settings
+
+    env = {"SMTP_HOST": "smtp.example.test", "SMTP_USER": "me@example.test", **(env or {})}
+    env |= {"SMTP_FROM": "m@example.test", "ALERT_TO": "a@example.test"}
+    config = settings.build(env, overrides)
+    description = settings.describe(env, load_worker_config(env), config, overrides)
+    with connect_rw(db) as conn:
+        store.record_settings(conn, settings.to_json(description), config.email_alerts)
+
+
+def test_settings_page_shows_values_sources_and_smtp(env):
+    client, db, _ = env
+    _publish_settings(db, {"CHECK_INTERVAL_SECONDS": "5400", "THEME": "dark"})
+
+    r = client.get("/settings")
+
+    assert r.status_code == 200
+    html = r.get_data(as_text=True)
+    assert re.search(r"<script(?![^>]*\bsrc=)", html) is None
+    assert " style=" not in html
+    assert '<html lang="en" data-theme="dark">' in html
+    # 5400 s are shown as 1.5 hours; source "set here" with a reset button
+    assert re.search(r'id="set-CHECK_INTERVAL_SECONDS"[^>]*value="1.5"', html)
+    assert 'data-key="CHECK_INTERVAL_SECONDS">Reset to .env</button>' in html
+    assert "Without this override: 12 (default)." in html
+    assert 'class="source source-env">from .env</span>' in html
+    assert '<option value="dark" selected>dark</option>' in html
+    assert "<dt>Host</dt><dd>smtp.example.test</dd>" in html
+    assert "<dt>TLS</dt><dd>starttls</dd>" in html
+    assert '<dd id="emailState">on</dd>' in html
+    assert 'id="testEmailBtn"' in html
+    assert "password" not in html.lower().replace("password file", "")
+
+
+def test_settings_page_before_worker_reports(env):
+    client, _, _ = env
+
+    html = client.get("/settings").get_data(as_text=True)
+
+    assert 'id="notReported"' in html
+    assert 'id="settingsForm"' not in html
+    assert '<html lang="en" data-theme="system">' in html
+
+
+def test_settings_page_shows_startup_error(env):
+    client, db, _ = env
+    with connect_rw(db) as conn:
+        store.record_settings(
+            conn,
+            json.dumps({"values": {}, "smtp": {}, "email_alerts": "on", "error": "SMTP_FROM: <x>"}),
+            True,
+        )
+
+    html = client.get("/settings").get_data(as_text=True)
+
+    assert 'id="settingsError"' in html
+    assert "SMTP_FROM: &lt;x&gt;" in html  # escaped
+
+
+def test_theme_is_on_every_page(env):
+    client, db, _ = env
+    _publish_settings(db, {"THEME": "light"})
+    add(db, "a.test")
+
+    for url in ("/", "/about", "/settings", "/endpoints/1"):
+        html = client.get(url).get_data(as_text=True)
+        assert '<html lang="en" data-theme="light">' in html, url
+    assert 'href="/settings" id="settingsLink"' in client.get("/").get_data(as_text=True)
+
+
+def test_settings_end_to_end(env, tmp_path):
+    """Page → request file → worker applies and publishes → page shows the new value."""
+    client, db, ipc_dir = env
+    from tlsight.common.config import load_worker_config
+
+    worker_env = {"DB_PATH": db, "IPC_DIR": str(ipc_dir)}
+    worker = Worker(load_worker_config(worker_env), env=worker_env)
+    processor = RequestProcessor(worker)
+
+    request_id = client.post(
+        "/api/settings", json={"values": {"CHECK_RETENTION_DAYS": "30"}}, headers=H
+    ).json["request_id"]
+    processor.process()
+
+    result = client.get(f"/api/requests/{request_id}").json
+    assert (result["status"], result["data"]) == ("ok", {"changed": ["CHECK_RETENTION_DAYS"]})
+    html = client.get("/settings").get_data(as_text=True)
+    assert re.search(r'id="set-CHECK_RETENTION_DAYS"[^>]*value="30"', html)
+    assert '<dd id="emailState">off: SMTP_HOST is not set in .env</dd>' in html

@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `event=smtp_password_unusable`), not only at the first alert.
 - SonarQube Cloud job in CI (runs once `SONAR_TOKEN` is set) and Trivy results to Code scanning
   (once the repository is public).
+- Settings page (`/settings`, link in the header): theme (system, light, dark), check interval,
+  history retention, email alerts on/off, sender, recipients and alert thresholds. A value set
+  there overrides `.env` and applies at once, without a restart; each field shows where its
+  value comes from and can be reset to `.env`. The SMTP connection is shown read-only, and
+  "Send test email" is back as a button.
+- Dark theme for every page.
 
 ### Changed
 
@@ -32,6 +38,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - the worker mounts the directory `secrets/` instead of a Compose secret, so it must be
     readable by UID 10001: `sudo chown 10001:"$(id -g)" secrets && sudo chmod 2750 secrets`
     (only if you use an SMTP password).
+  - database migration `005` (Settings page) runs at the first start, after an automatic
+    backup.
+- `SMTP_TLS=none` is no longer accepted: alerts and the SMTP password always travel over TLS
+  (`starttls` or `ssl`), and a server that does not offer STARTTLS is refused.
+- `SMTP_HOST` without `SMTP_FROM` or `ALERT_TO` no longer stops the worker: email alerts stay
+  off with a WARNING until both are set (in `.env` or on the Settings page).
+- Compose passes the variables of the Settings page only when they are set in `.env`; the
+  built-in defaults are unchanged.
 - Dependabot also updates the base images in `docker/` and `docker/edge/` (the old setting
   looked only at the repository root) and holds HAProxy at the 3.4 LTS branch.
 

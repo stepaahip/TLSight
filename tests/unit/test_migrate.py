@@ -26,6 +26,7 @@ TABLES = {
     "check_chains",
     "check_certificates",
     "endpoint_cas",
+    "ui_settings",
 }
 LATEST = len(load_migrations())
 NEXT = LATEST + 1
@@ -55,7 +56,7 @@ def _add_endpoint(path, host="example.test", port=443, connect_ip=None):
 
 
 def test_empty_db_to_latest(db_path):
-    assert migrate(db_path) == LATEST == 4
+    assert migrate(db_path) == LATEST == 5
     assert _tables(db_path) == TABLES
     with connect_ro(db_path) as conn:
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
@@ -65,6 +66,7 @@ def test_empty_db_to_latest(db_path):
             (2, "certificates"),
             (3, "endpoint_cas"),
             (4, "email_alerts"),
+            (5, "settings"),
         ]
 
 

@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from tlsight.common.clock import from_iso, to_iso
+from tlsight.common.config import MAX_SETTING_CHARS, SETTINGS_KEYS
 
 PROTOCOL_VERSION = 1
 MAX_FILE_BYTES = 4096
@@ -49,7 +50,7 @@ MAX_IMPORT_ROWS = 20  # per import_endpoints request; the 4 KiB file cap still a
 
 @dataclass(frozen=True, slots=True)
 class _Param:
-    kind: str  # "endpoint_id" | "port" | "bool" | "host" | "ip" | "targets" | "b64"
+    kind: str  # "endpoint_id" | "port" | "bool" | "host" | "ip" | "targets" | "b64" | "settings"
     required: bool = True
 
 
@@ -70,6 +71,9 @@ ACTIONS: dict[str, dict[str, _Param]] = {
     "set_endpoint_ca": {"endpoint_id": _Param("endpoint_id"), "data_b64": _Param("b64")},
     "clear_endpoint_ca": {"endpoint_id": _Param("endpoint_id")},
     "send_test_email": {},
+    # Settings page (D52): {KEY: "value" | null}; null removes the override (.env applies).
+    # Only the shape is checked here; the worker validates the values like the environment.
+    "set_settings": {"values": _Param("settings")},
 }
 
 
@@ -210,7 +214,30 @@ def _check_param(name: str, spec: _Param, value: Any) -> Any:
             if type(value) is not list or not 1 <= len(value) <= MAX_IMPORT_ROWS:
                 raise RequestRejected(f"{name} must be a list of 1-{MAX_IMPORT_ROWS} targets")
             return [_check_target(f"{name}[{i}]", row) for i, row in enumerate(value)]
+        case "settings":
+            return _check_settings(name, value)
     return value
+
+
+def _check_settings(name: str, value: object) -> dict[str, str | None]:
+    if type(value) is not dict or not value:
+        raise RequestRejected(f"{name} must be a non-empty object")
+    unknown = sorted(set(value) - set(SETTINGS_KEYS))
+    if unknown:
+        raise RequestRejected(f"{name}: unknown settings: {', '.join(unknown)[:200]}")
+    for key, item in value.items():
+        if item is None:
+            continue
+        if (
+            type(item) is not str
+            or not item.strip()
+            or len(item) > MAX_SETTING_CHARS
+            or not item.isprintable()
+        ):
+            raise RequestRejected(
+                f"{name}.{key} must be null or text of 1-{MAX_SETTING_CHARS} printable characters"
+            )
+    return {key: value[key] for key in SETTINGS_KEYS if key in value}
 
 
 def _check_target(name: str, row: object) -> dict[str, Any]:

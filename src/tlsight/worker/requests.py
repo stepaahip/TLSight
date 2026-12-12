@@ -21,9 +21,10 @@ from typing import Any
 
 from tlsight.common import ipc
 from tlsight.common.clock import to_iso, utc_now
+from tlsight.common.config import ConfigError, WorkerConfig
 from tlsight.common.db import connect_rw
 from tlsight.common.masking import mask_secrets
-from tlsight.worker import mailer, store
+from tlsight.worker import mailer, settings, store
 from tlsight.worker.checker import CheckResult
 from tlsight.worker.service import Worker
 from tlsight.worker.targets import TargetDenied, validate_static
@@ -95,10 +96,18 @@ class RequestProcessor:
         clock: Callable[[], float] = time.time,
     ) -> None:
         self.worker = worker
-        self.config = worker.config
         self.stop = stop or threading.Event()
         self.clock = clock  # wall clock, compared with file mtimes
         ipc.ensure_dirs(self.config.ipc_dir)
+
+    @property
+    def config(self) -> WorkerConfig:
+        """The worker's current configuration: the Settings page may change it (D52)."""
+        return self.worker.config
+
+    @config.setter
+    def config(self, value: WorkerConfig) -> None:
+        self.worker.config = value
 
     # -- pass ----------------------------------------------------------------------------
 
@@ -229,6 +238,8 @@ class RequestProcessor:
                 return self._clear_ca(p["endpoint_id"])
             case "send_test_email":
                 return self._test_email()
+            case "set_settings":
+                return self._set_settings(p["values"])
         raise AssertionError(f"unhandled action {request.action}")  # validated before
 
     def _insert(
@@ -417,6 +428,39 @@ class RequestProcessor:
             return Outcome("error", error=str(exc))
         log.info("event=test_email_sent recipients=%s", len(smtp.alert_to))
         return Outcome("ok", {"recipients": list(smtp.alert_to)})
+
+    def _set_settings(self, changes: dict[str, str | None]) -> Outcome:
+        """Settings page (D52): validate the new values together with the environment, store
+        them, use them at once and publish them for web."""
+        changes = {k: (v.strip() if v is not None else None) for k, v in changes.items()}
+        with connect_rw(self.config.db_path) as conn:
+            overrides = settings.load(conn)
+        wanted = {k: v for k, v in overrides.items() if k not in changes}
+        wanted |= {k: v for k, v in changes.items() if v is not None}
+        try:
+            config = settings.build(self.worker.env, wanted)
+        except ConfigError as exc:
+            reason = settings.error_text(exc)
+            log.warning("event=settings_rejected reason=%r", reason)
+            return Outcome("rejected", error=reason)
+        changed = settings.changes(self.config, config)
+        env_config = self.worker.env_config or self.config
+        description = settings.describe(self.worker.env, env_config, config, wanted)
+        with connect_rw(self.config.db_path) as conn:
+            settings.save(conn, changes, to_iso(utc_now()))
+            store.record_settings(conn, settings.to_json(description), config.email_alerts)
+        old_retention = self.config.check_retention_days
+        self.worker.reconfigure(config)
+        for key, (old, new) in changed.items():
+            source = description["values"][key]["source"]
+            log.info("event=settings_changed key=%s old=%r new=%r source=%s", key, old, new, source)
+        if "EMAIL_ALERTS" in changed or "SMTP_FROM" in changed or "ALERT_TO" in changed:
+            log.info("event=email_alerts state=%s", config.email_alerts_state())
+            if config.email_alerts and (problem := mailer.password_problem(config.smtp)):
+                log.warning("event=smtp_password_unusable error=%r", problem)
+        if config.check_retention_days < old_retention:
+            self.worker.delete_old_checks()
+        return Outcome("ok", {"changed": list(changed)})
 
 
 def _parse_ca(data_b64: str) -> tuple[ChainCert, ...] | Outcome:

@@ -61,6 +61,7 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D49 (2026-12-11) | Batch 3 (Phases 6, 7): alert delivery is retried at the end of every cycle and every 5 minutes for 24 h after the alert was queued, then `failed` with an ERROR (instead of 5 attempts). The "Send test email" button is removed (API `POST /api/test-email` stays, docs/operations.md); a "Metrics ↗" link takes its place. Alerts are verified end to end with a local TLS server and a local SMTP server (pytest), the owner's host checks the real email and `--force-recreate`. Manual backup and restore are worker commands (`backup`, `restore FILE`), documented and tested; automatic scheduled backups stay in Phase 9 | Owner answers for batch 3 |
 | D50 (2026-12-11) | Name **TLSight**, tagline "TLS certificate expiry and trust monitor" (SSL is the obsolete protocol name; CertWatch, CertScope, CertLens, CertPulse, TLScope and similar names are taken). Logo B (shield + lens with an eye, the pupil is the green status dot). Package `tlsight`, Compose project and images `tlsight`, metrics `ssl_monitor_*` → `tlsight_*` while `ssl_cert_*` stay (domain term, as in blackbox exporter `probe_ssl_*`), email prefix `[TLSight]`. Data moves to the new volume with `restore` (`docs/operations.md`). Before `v1.0.0`, so the breaking changes go into one release | Owner decision; small follow-ups decided by the assistant |
 | D51 (2026-12-11) | Batch 4 (Phase 8) modelled on the public docker-status-page: `docker-compose.yml` + `docker-compose.dev.yml`, `release.yml` with per-platform builds, SonarQube Cloud job, Dependabot. The repository and its packages stay private until a release candidate, then become public; until then images are not signed (CLAUDE.md exceptions) and arm64 is built with QEMU (native arm64 runners once public). Email is optional: `EMAIL_ALERTS=on|off`, the `secrets/` directory is mounted instead of a Compose secret (which would require the file even without email), alerts are not queued while off. MVP criterion 1 stays "10–15 endpoints" | Owner decisions; mount instead of `COMPOSE_FILE` override chosen by the assistant (owner rejected the override) |
+| D52 (2026-12-11) | Settings page before `v1.0.0`: theme (system/light/dark), check interval, history retention, email on/off, sender, recipients and alert thresholds are set in the UI; a UI value overrides `.env`, `.env` is the default, every field shows its source and can be reset; "Send test email" is back as a button on that page. SMTP host, port, TLS and user stay in `.env`, the password in the secret file. `SMTP_TLS=none` is removed (no plain-text SMTP). The worker validates UI values with the startup loader, stores them in `ui_settings` (not `settings`: that name marks a legacy database) and publishes the effective values for web; the theme is applied by the server for every page, not kept in the browser. `SMTP_HOST` without sender or recipients is no longer a startup error (email off with a WARNING), so they can be set on the page; Compose passes empty values for the page's keys, so the page can tell `.env` from the default | Owner answers (option a, `none` forbidden, override with reset, test email button, theme/retention/interval now); storage, theme delivery and the relaxed SMTP check chosen by the assistant |
 | D29 (2026-12-08) | Basic target policy moves from Phase 4 into Phase 2 step 2c: ports `ALLOWED_PORTS` (443, 8443), loopback/link-local/multicast/reserved always denied, private ranges denied except `ALLOWED_PRIVATE_NETWORKS` (D23). DNS is resolved fresh on **every** check; the worker connects to the address it has just validated (no second lookup), so DNS changes are followed | Without it the worker would be an open SSRF proxy once it is the only component with network |
 | D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
@@ -529,6 +530,21 @@ Backup and restore (MVP criterion 6, D49):
 - [x] web: Gunicorn control socket disabled (ERROR line at every start on the read-only root).
 - [x] Owner's host: email on (About, test email, logs), then `EMAIL_ALERTS=off` (About shows
       off; the hint moved to its own line after the owner's feedback). Confirmed 2026-12-11.
+- [x] Settings page (D52): `/settings` with theme, check interval (hours), history retention,
+      email on/off, sender, recipients, thresholds; source per field, reset to `.env`, read-only
+      SMTP connection, "Send test email"; `set_settings` request validated by the worker with
+      the startup loader, stored in `ui_settings` (migration `005`), applied at once (interval
+      moves the current wait, lower retention deletes at once), published in
+      `worker_status.settings_json`; dark and light theme on every page; "Settings" link in the
+      header. Verified: `tests/unit/test_settings.py` (validation, reset, restart, invalid saved
+      values, interval, retention), `test_settings_shape_rejected`, web tests (page, sources,
+      theme on every page, end to end); throwaway stack and headless Chrome (save, reset, JS
+      and worker validation messages, test email error, light/dark/system, main and endpoint
+      pages in dark, no console errors).
+- [x] `SMTP_TLS=none` removed (D52): a config error at startup; the mailer always uses TLS and
+      refuses a server without STARTTLS. Verified: `test_server_without_starttls_is_refused`,
+      config tests; SMTP tests now run over STARTTLS with a generated CA.
+- [ ] Owner's host: Settings page (save, reset, test email, theme, `.env` sources).
 - [ ] `v1.0.0-rc.1` (private): the pipeline end to end; pull on the owner's host.
 - [ ] Before each release tag: the owner rereads the documentation and READMEs.
 - [ ] Going public at a release candidate (`docs/releasing.md`), then a signed rc.
@@ -544,15 +560,6 @@ Backup and restore (MVP criterion 6, D49):
       one long list. To decide before the work starts: one group per endpoint or tags, a group
       column in CSV import/export, per-group alert recipients, a group page vs a filter on
       the main page, group in metrics labels.
-- [ ] Settings page (owner request 2026-12-11): change settings in the UI instead of `.env`.
-      Candidates: theme (light / dark / system), history retention (`CHECK_RETENTION_DAYS`),
-      check interval, alert thresholds, alert recipients, page size. To decide before the work
-      starts: which settings move to the UI (secrets never do; SMTP server and network policy
-      probably stay in `.env`), whether a UI value overrides `.env` or `.env` only gives the
-      default, and validation limits. Constraints: web is read-only, so a change is a request
-      file validated and applied by the worker into a `settings` table (new migration), logged
-      with old and new values; the theme alone may stay in the browser (`localStorage`, no
-      server change).
 - [ ] Domain security checks (owner request 2026-12-11): for the domain of each endpoint,
       report missing or unexpected records and listings, shown on the endpoint page (not
       emailed at first). Candidates: CAA (missing, or the current issuer not allowed), DNSSEC

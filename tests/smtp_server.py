@@ -7,6 +7,10 @@ import base64
 import socket
 import ssl
 import threading
+from pathlib import Path
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 
 class LocalSmtpServer:
@@ -46,6 +50,14 @@ class LocalSmtpServer:
                 conn.close()
 
     def _session(self, conn: socket.socket) -> None:
+        tls_sockets: list[ssl.SSLSocket] = []
+        try:
+            self._dialog(conn, tls_sockets)
+        finally:
+            for tls in tls_sockets:
+                tls.close()
+
+    def _dialog(self, conn: socket.socket, tls_sockets: list[ssl.SSLSocket]) -> None:
         conn.settimeout(5)
         f = conn.makefile("rwb")
 
@@ -68,6 +80,7 @@ class LocalSmtpServer:
                 send("220 Go ahead")
                 f.close()
                 conn = self.tls_context.wrap_socket(conn, server_side=True)
+                tls_sockets.append(conn)
                 f = conn.makefile("rwb")
             elif cmd == "AUTH":
                 _, user, password = base64.b64decode(line.split()[2]).decode().split("\0")
@@ -87,3 +100,36 @@ class LocalSmtpServer:
                 return
             else:
                 send("502 Not implemented")
+
+
+def trusted_starttls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ssl.SSLContext:
+    """A server context for 127.0.0.1 signed by a generated CA that the mailer trusts.
+
+    The mailer always verifies the SMTP server (no plain-text mode): tests replace its
+    default context with one that trusts only this CA, keeping the host name check.
+    """
+    from tests.conftest import make_cert
+    from tests.tls_server import write_cert_and_key
+    from tlsight.worker import mailer
+
+    ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    ca_der = make_cert(cn="Test SMTP CA", key=ca_key, san_dns=(), ca=True)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    der = make_cert(
+        cn="127.0.0.1",
+        key=key,
+        issuer_cn="Test SMTP CA",
+        issuer_key=ca_key,
+        san_dns=(),
+        san_ip=("127.0.0.1",),
+        serial=2,
+    )
+    ca_dir = tmp_path / "smtp-ca"
+    ca_dir.mkdir()
+    ca_file, _ = write_cert_and_key(ca_dir, ca_der, ca_key)
+    cert_file, key_file = write_cert_and_key(tmp_path, der, key)
+
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.load_cert_chain(cert_file, key_file)
+    monkeypatch.setattr(mailer, "_tls_context", lambda: ssl.create_default_context(cafile=ca_file))
+    return server
