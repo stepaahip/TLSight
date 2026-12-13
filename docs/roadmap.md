@@ -558,7 +558,9 @@ Backup and restore (MVP criterion 6, D49):
       background; Subject column removed, short Issuer. Verified: `test_check_endpoints_queues_and_runs_in_the_background`,
       `test_check_all_queues_enabled_endpoints`, `test_queued_check_skips_deleted_and_disabled`,
       `test_update_and_delete_endpoints`, `test_bulk_shape_*`, web route tests,
-      `test_queued_checks_go_first_and_skip_the_sleep`, `tests/unit/test_dn.py`.
+      `test_queued_checks_go_first_and_skip_the_sleep`, `tests/unit/test_dn.py`; headless Chrome against web with a fake-checker worker (select, select all
+      with search, check and its summary, disable/enable, Check all, delete with confirmation,
+      short issuers, light and dark, no console errors; Settings field errors).
 - [ ] Owner's host: Settings page (save, reset, test email, theme, `.env` sources, log level,
       field errors) and the main page bulk actions (select, check, enable/disable, delete,
       Check all, short issuer).
