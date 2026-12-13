@@ -28,9 +28,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   too and applies without a restart. Invalid values are shown under their field and next to
   Save.
 - Dark theme for every page.
+- Main page: a checkbox per row and "select all"; Check, Enable, Disable and Delete for the
+  selected endpoints, and a "Check all" button. Checks run in the background; the table
+  updates as results arrive and reports how many failed.
 
 ### Changed
 
+- Main page: the Subject column is gone (it repeated the host; still on the endpoint page and
+  in the search); Issuer shows a short name such as "Let's Encrypt R11", the full DN in the
+  tooltip.
 - Email alerts are optional: without SMTP settings nothing else is needed, alerts are not
   queued (INFO `event=alert_skipped`, was: an ERROR and a `failed` alert each time), and
   switching emails on later does not send what happened meanwhile.

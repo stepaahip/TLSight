@@ -422,6 +422,34 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
     def check_endpoint(endpoint_id: int) -> tuple[Response, int]:
         return submit("check_endpoint", {"endpoint_id": endpoint_id})
 
+    # -- bulk actions (D53); the UI sends larger selections in chunks of ipc.MAX_BULK_IDS ----
+
+    def _ids_body(*extra: str) -> dict[str, Any]:
+        data = body()
+        if set(data) != {"endpoint_ids", *extra}:
+            fields = ", ".join(f'"{name}": ...' for name in ("endpoint_ids", *extra))
+            raise ipc.RequestRejected(f"body must be {{{fields}}}")
+        return data
+
+    @app.post("/api/endpoints/check")
+    def check_endpoints() -> tuple[Response, int]:
+        return submit("check_endpoints", {"endpoint_ids": _ids_body()["endpoint_ids"]})
+
+    @app.post("/api/endpoints/check-all")
+    def check_all() -> tuple[Response, int]:
+        return submit("check_all", {})
+
+    @app.post("/api/endpoints/enabled")
+    def update_endpoints() -> tuple[Response, int]:
+        data = _ids_body("enabled")
+        return submit(
+            "update_endpoints", {"endpoint_ids": data["endpoint_ids"], "enabled": data["enabled"]}
+        )
+
+    @app.post("/api/endpoints/delete")
+    def delete_endpoints() -> tuple[Response, int]:
+        return submit("delete_endpoints", {"endpoint_ids": _ids_body()["endpoint_ids"]})
+
     @app.post("/api/check")
     def adhoc_check() -> tuple[Response, int]:
         return submit("adhoc_check", _target_params(body()))

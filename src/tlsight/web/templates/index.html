@@ -76,19 +76,32 @@
   </section>
 
   <section class="card">
-    <input id="searchInput" type="search" class="input input-sm search"
-           placeholder="Search host, IP, subject, issuer, error…" aria-label="Search">
+    <div class="table-toolbar">
+      <input id="searchInput" type="search" class="input input-sm search"
+             placeholder="Search host, IP, subject, issuer, error…" aria-label="Search">
+      <button type="button" class="btn btn-outline btn-sm" id="checkAllBtn"
+              title="Check every enabled endpoint now, in the background">Check all</button>
+    </div>
+    <div class="bulk-bar" id="bulkBar" hidden>
+      <span id="bulkCount"></span>
+      <button type="button" class="btn btn-outline btn-sm" id="bulkCheck">Check</button>
+      <button type="button" class="btn btn-outline btn-sm" id="bulkEnable">Enable</button>
+      <button type="button" class="btn btn-outline btn-sm" id="bulkDisable">Disable</button>
+      <button type="button" class="btn btn-danger btn-sm" id="bulkDelete">Delete</button>
+      <button type="button" class="btn btn-outline btn-sm" id="bulkClear">Clear selection</button>
+      <span class="working" id="bulkWorking" aria-live="polite"></span>
+    </div>
     <div class="table-wrap">
       <table class="table">
         <thead>
         <tr>
+          <th class="select-col"><input type="checkbox" id="selectAll" aria-label="Select all shown endpoints"></th>
           <th>#</th>
           <th><button type="button" class="sort-btn" data-sort="host">Host</button></th>
           <th><button type="button" class="sort-btn" data-sort="port">Port</button></th>
           <th><button type="button" class="sort-btn" data-sort="connect_ip">Connect IP</button></th>
           <th><button type="button" class="sort-btn" data-sort="days">Days left</button></th>
           <th>Last checked (UTC)</th>
-          <th>Subject</th>
           <th>Issuer</th>
           <th>Enabled</th>
           <th>Actions</th>

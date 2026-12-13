@@ -46,11 +46,14 @@ STATUSES = frozenset({"ok", "exists", "not_found", "denied", "error", "rejected"
 MAX_HOST_CHARS = 255  # normalized hosts are at most 253; the worker checks the syntax
 MAX_IP_CHARS = 45  # longest textual IPv6 (with an embedded IPv4)
 MAX_IMPORT_ROWS = 20  # per import_endpoints request; the 4 KiB file cap still applies
+MAX_BULK_IDS = 100  # per bulk request (D53); the UI sends larger selections in chunks
 
 
 @dataclass(frozen=True, slots=True)
 class _Param:
-    kind: str  # "endpoint_id" | "port" | "bool" | "host" | "ip" | "targets" | "b64" | "settings"
+    # "endpoint_id" | "endpoint_ids" | "port" | "bool" | "host" | "ip" | "targets" | "b64"
+    # | "settings"
+    kind: str
     required: bool = True
 
 
@@ -74,6 +77,12 @@ ACTIONS: dict[str, dict[str, _Param]] = {
     # Settings page (D52): {KEY: "value" | null}; null removes the override (.env applies).
     # Only the shape is checked here; the worker validates the values like the environment.
     "set_settings": {"values": _Param("settings")},
+    # Bulk actions on the main page (D53). Checks are queued and run in the background;
+    # check_all queues every enabled endpoint.
+    "check_endpoints": {"endpoint_ids": _Param("endpoint_ids")},
+    "check_all": {},
+    "update_endpoints": {"endpoint_ids": _Param("endpoint_ids"), "enabled": _Param("bool")},
+    "delete_endpoints": {"endpoint_ids": _Param("endpoint_ids")},
 }
 
 
@@ -189,6 +198,13 @@ def _check_param(name: str, spec: _Param, value: Any) -> Any:
         case "endpoint_id":
             if type(value) is not int or value < 1 or value > 2**63 - 1:
                 raise RequestRejected(f"{name} must be a positive integer")
+        case "endpoint_ids":
+            if type(value) is not list or not 1 <= len(value) <= MAX_BULK_IDS:
+                raise RequestRejected(f"{name} must be a list of 1-{MAX_BULK_IDS} endpoint ids")
+            for i, item in enumerate(value):
+                _check_param(f"{name}[{i}]", _Param("endpoint_id"), item)
+            if len(set(value)) != len(value):
+                raise RequestRejected(f"{name} has duplicates")
         case "port":
             if type(value) is not int or not 1 <= value <= 65535:
                 raise RequestRejected(f"{name} must be an integer 1-65535")

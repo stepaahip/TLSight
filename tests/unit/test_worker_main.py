@@ -18,10 +18,17 @@ class FakeWorker:
         self.cycles = 0
         self.deliveries = 0
         self.unchecked = 0  # how many calls of check_unchecked() still find work
+        self.queued = 0  # how many calls of check_queued() still find work (D53)
 
     def delete_old_checks(self):
         self.retentions = getattr(self, "retentions", 0) + 1
         return 0
+
+    def check_queued(self):
+        if self.queued:
+            self.queued -= 1
+            return True
+        return False
 
     def check_unchecked(self):
         if self.unchecked:
@@ -122,6 +129,18 @@ def test_backlog_of_unchecked_endpoints_skips_the_sleep(db, tmp_path):
     assert loop.backlog is True
     loop.tick()
     assert loop.backlog is True
+    loop.tick()
+    assert loop.backlog is False
+
+
+def test_queued_checks_go_first_and_skip_the_sleep(db, tmp_path):
+    loop, worker, _, _ = make_loop(db, tmp_path)
+    worker.queued, worker.unchecked = 1, 1
+
+    loop.tick()
+    assert (worker.queued, worker.unchecked, loop.backlog) == (0, 1, True)
+    loop.tick()
+    assert (worker.unchecked, loop.backlog) == (0, True)
     loop.tick()
     assert loop.backlog is False
 

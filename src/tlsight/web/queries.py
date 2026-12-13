@@ -9,6 +9,7 @@ from typing import Any
 
 from tlsight.common.clock import days_left, from_iso, utc_now
 from tlsight.common.masking import mask_secrets
+from tlsight.web import dn
 
 # Latest check per endpoint via the (endpoint_id, id DESC) index; alert state for the UI.
 _ENDPOINTS_SQL = """
@@ -64,6 +65,7 @@ def endpoints(conn: sqlite3.Connection, now: datetime) -> list[dict[str, Any]]:
                 "days_left": days_left(from_iso(not_after), now) if not_after else None,
                 "subject": r["subject"],
                 "issuer": r["issuer"],
+                "issuer_short": dn.short_name(r["issuer"]),
                 "trust_status": r["trust_status"],
                 "trust_reason": mask_secrets(r["trust_reason"]) if r["trust_reason"] else None,
                 "trust_custom_ca": bool(r["trust_custom_ca"]),

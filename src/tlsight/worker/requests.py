@@ -241,6 +241,14 @@ class RequestProcessor:
                 return self._test_email()
             case "set_settings":
                 return self._set_settings(p["values"])
+            case "check_endpoints":
+                return self._check_many(p["endpoint_ids"])
+            case "check_all":
+                return self._check_many(None)
+            case "update_endpoints":
+                return self._update_many(p["endpoint_ids"], p["enabled"])
+            case "delete_endpoints":
+                return self._delete_many(p["endpoint_ids"])
         raise AssertionError(f"unhandled action {request.action}")  # validated before
 
     def _insert(
@@ -376,6 +384,53 @@ class RequestProcessor:
         if check_id is None:  # deleted while the check ran
             return Outcome("not_found", error=f"endpoint {endpoint_id} not found")
         return Outcome("ok", {"endpoint_id": endpoint_id, "check_id": check_id})
+
+    # -- bulk actions (D53) -----------------------------------------------------------------
+
+    def _check_many(self, endpoint_ids: list[int] | None) -> Outcome:
+        """Queue checks of the given endpoints (None: all enabled ones). Disabled and unknown
+        ids are skipped and listed; the checks run in the background, one per loop tick."""
+        with connect_rw(self.config.db_path) as conn:
+            enabled = [e.id for e in store.enabled_endpoints(conn)]
+        if endpoint_ids is None:
+            wanted, skipped = enabled, []
+        else:
+            known = set(enabled)
+            wanted = [i for i in endpoint_ids if i in known]
+            skipped = [i for i in endpoint_ids if i not in known]
+        queued = self.worker.queue_checks(wanted)
+        log.info(
+            "event=checks_queued requested=%s queued=%s skipped=%s all=%s",
+            len(wanted) + len(skipped),
+            queued,
+            len(skipped),
+            endpoint_ids is None,
+        )
+        return Outcome("ok", {"endpoint_ids": wanted, "queued": queued, "skipped": skipped})
+
+    def _update_many(self, endpoint_ids: list[int], enabled: bool) -> Outcome:
+        now = to_iso(utc_now())
+        updated, not_found = [], []
+        with connect_rw(self.config.db_path) as conn:
+            for endpoint_id in endpoint_ids:
+                if store.set_endpoint_enabled(conn, endpoint_id, enabled, now):
+                    updated.append(endpoint_id)
+                else:
+                    not_found.append(endpoint_id)
+        for endpoint_id in updated:
+            log.info("event=endpoint_updated endpoint_id=%s enabled=%s", endpoint_id, enabled)
+        return Outcome("ok", {"updated": updated, "not_found": not_found, "enabled": enabled})
+
+    def _delete_many(self, endpoint_ids: list[int]) -> Outcome:
+        deleted, not_found = [], []
+        with connect_rw(self.config.db_path) as conn:
+            for endpoint_id in endpoint_ids:
+                (deleted if store.delete_endpoint(conn, endpoint_id) else not_found).append(
+                    endpoint_id
+                )
+        for endpoint_id in deleted:
+            log.info("event=endpoint_deleted endpoint_id=%s", endpoint_id)
+        return Outcome("ok", {"deleted": deleted, "not_found": not_found})
 
     def _adhoc(self, host: str, port: int, connect_ip: str | None) -> Outcome:
         try:

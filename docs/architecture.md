@@ -122,6 +122,10 @@ Request:
 | `clear_endpoint_ca` | `endpoint_id` | `check_id` |
 | `send_test_email` | none | ok / SMTP error text (no secrets) |
 | `set_settings` | `values`: object of Settings page keys (§10) → text (1–1024 printable characters) or `null` (remove the override) | `changed` (keys whose effective value changed); `rejected` with the validation errors, nothing saved |
+| `check_endpoints` | `endpoint_ids`: 1–100 unique ids (D53) | `endpoint_ids` (queued or already waiting), `queued` (count), `skipped` (disabled or unknown ids); the checks run in the background |
+| `check_all` | none | as `check_endpoints`, for every enabled endpoint |
+| `update_endpoints` | `endpoint_ids` (1–100), `enabled` (bool) | `updated`, `not_found` (ids) |
+| `delete_endpoints` | `endpoint_ids` (1–100) | `deleted`, `not_found` (ids); hard delete, cascades |
 
 Worker validation (everything else is rejected and logged):
 
@@ -161,7 +165,9 @@ valid id, so the UI does not wait for its timeout; `action` is then `null`). A n
 checked at once (`data.check_id`). Imported endpoints are not: the worker loop checks enabled
 endpoints without any check one per pass (each tick and between endpoints of a cycle), without
 sleeping while such endpoints remain, so request files are answered during a large import
-(D43). Import results list failed rows only, with reasons shortened to 100 characters. The test email goes only to `ALERT_TO`; the UI cannot name
+(D43). Checks asked for with `check_endpoints` / `check_all` (D53) go to an in-memory queue in
+the worker and run the same way, before the unchecked ones; an endpoint already waiting is not
+queued twice, one disabled or deleted meanwhile is skipped, and a restart drops the queue. Import results list failed rows only, with reasons shortened to 100 characters. The test email goes only to `ALERT_TO`; the UI cannot name
 a recipient. Result files are capped at 4 KiB too: long certificate fields are shortened and
 an ad hoc check returns at most 10 SAN names plus their count.
 
@@ -182,6 +188,10 @@ answers `202 {"request_id"}`; the UI polls `GET /api/requests/<id>` (`202 {"stat
 | `DELETE /api/endpoints/<id>` | `delete_endpoint` |
 | `POST /api/endpoints/<id>/check` | `check_endpoint` |
 | `POST /api/endpoints/import` `{rows: [{host, port?, connect_ip?}]}` | `import_endpoints`; the UI reads the CSV file and sends chunks of at most 20 rows (D43) |
+| `POST /api/endpoints/check` `{endpoint_ids}` | `check_endpoints` (selected rows, D53); the UI sends chunks of at most 100 ids |
+| `POST /api/endpoints/check-all` | `check_all` |
+| `POST /api/endpoints/enabled` `{endpoint_ids, enabled}` | `update_endpoints` |
+| `POST /api/endpoints/delete` `{endpoint_ids}` | `delete_endpoints` |
 | `GET /api/endpoints/export.csv` | all endpoints as `host;port;connect_ip` with a header line, `Content-Disposition: attachment` |
 | `POST /api/check` `{host, port?, connect_ip?}` | `adhoc_check` (API only, D41) |
 | `POST /api/test-email` | `send_test_email` (the Settings page button, D52; docs/operations.md) |
@@ -386,7 +396,7 @@ switching emails on later never sends what happened while they were off.
 - First log line: component, version, commit, build date.
 - Business events (one line each, `event=...`): `check_result`, `email_alerts` (on/off and why,
   at start and after a change), `smtp_password_unusable`, `setting_from_ui` (at start),
-  `settings_changed` (key, old, new), `log_level_changed` (WARNING, worker and web), `settings_rejected`, `settings_invalid`, `alert_queued`, `alert_skipped`, `alert_sent`,
+  `checks_queued` (D53), `settings_changed` (key, old, new), `log_level_changed` (WARNING, worker and web), `settings_rejected`, `settings_invalid`, `alert_queued`, `alert_skipped`, `alert_sent`,
   `alert_send_failed` (WARNING, ERROR when given up), `endpoint_added` / `endpoint_updated` /
   `endpoint_deleted` / `endpoint_connect_ip_set` / `endpoint_ca_set` / `endpoint_ca_cleared` /
   `endpoints_imported`, `request_rejected` with the reason, `test_email_sent` /

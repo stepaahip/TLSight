@@ -86,7 +86,8 @@ class Loop:
                 store.record_heartbeat(conn, to_iso(utc_now()))
             self.next_db_heartbeat = now + DB_HEARTBEAT_SECONDS
         self.process_requests()
-        self.backlog = self.worker.check_unchecked()
+        # Queued manual checks (D53) first, then imported endpoints without a check (D43).
+        self.backlog = self.worker.check_queued() or self.worker.check_unchecked()
 
     def tick(self) -> None:
         now = self.clock()

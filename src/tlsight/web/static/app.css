@@ -90,7 +90,15 @@ a.btn { text-decoration: none; }
          border: 1px solid var(--input-border); border-radius: var(--radius); }
 .input:focus { outline: 0; border-color: var(--focus); box-shadow: 0 0 0 .2rem rgba(13, 110, 253, .25); }
 .input-sm { padding: .25rem .5rem; font-size: .875rem; }
-.search { max-width: 32rem; margin-bottom: .5rem; }
+.search { max-width: 32rem; }
+.table-toolbar { display: flex; gap: .75rem; align-items: center; justify-content: space-between;
+                 margin-bottom: .5rem; }
+.bulk-bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .4rem .6rem;
+            margin-bottom: .5rem; border: 1px solid var(--info-border); border-radius: var(--radius);
+            background: var(--info-bg); color: var(--info-text); }
+.select-col { width: 1.5rem; }
+.table input[type="checkbox"] { width: 1rem; height: 1rem; margin: 0; vertical-align: middle;
+                                cursor: pointer; }
 
 /* buttons */
 .btn { display: inline-block; padding: .375rem .75rem; font: inherit; line-height: 1.5;

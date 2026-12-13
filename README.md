@@ -36,12 +36,13 @@ PKCS#7, ZIP) and the check history.
 - Custom CA per endpoint for hosts signed by a private CA: such an endpoint is verified
   against its own CA only and shows ⚙ instead of ✓.
 - Search and sorting in the endpoint list; duplicates are refused.
+- Bulk actions: select endpoints to check, enable, disable or delete them; "Check all".
 - CSV import (checked in the background) and export of the endpoint list.
 - Email alerts on thresholds (default 30/14/7/1 days), on expiry and on recovery, without
   duplicates.
 - Prometheus metrics at `/metrics`.
-- Settings page: theme (light, dark, system), check interval, history retention and email
-  alert settings in the UI; `.env` gives the defaults.
+- Settings page: theme (light, dark, system), check interval, history retention, email
+  alert settings and log level in the UI; `.env` gives the defaults.
 
 Each item is marked done in the roadmap only after it is verified.
 

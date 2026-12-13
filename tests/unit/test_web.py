@@ -203,6 +203,28 @@ def test_add_writes_request(env):
             "set_settings",
             {"values": {"THEME": "dark", "ALERT_TO": None}},
         ),
+        (
+            "post",
+            "/api/endpoints/check",
+            {"endpoint_ids": [3, 1]},
+            "check_endpoints",
+            {"endpoint_ids": [3, 1]},
+        ),
+        ("post", "/api/endpoints/check-all", None, "check_all", {}),
+        (
+            "post",
+            "/api/endpoints/enabled",
+            {"endpoint_ids": [2], "enabled": True},
+            "update_endpoints",
+            {"endpoint_ids": [2], "enabled": True},
+        ),
+        (
+            "post",
+            "/api/endpoints/delete",
+            {"endpoint_ids": [2, 5]},
+            "delete_endpoints",
+            {"endpoint_ids": [2, 5]},
+        ),
     ],
 )
 def test_actions_write_requests(env, method, url, body, action, params):
@@ -323,6 +345,16 @@ def test_state_change_needs_header(env):
         ("post", "/api/settings", {"json": {"THEME": "dark"}}, 400, '{"values"'),
         ("post", "/api/settings", {"json": {"values": {"SMTP_HOST": "x"}}}, 400, "unknown"),
         ("post", "/api/settings", {"json": {"values": {"THEME": False}}}, 400, "null or text"),
+        ("post", "/api/endpoints/check", {"json": {"ids": [1]}}, 400, '{"endpoint_ids": ...}'),
+        ("post", "/api/endpoints/check", {"json": {"endpoint_ids": [1, 1]}}, 400, "duplicates"),
+        (
+            "post",
+            "/api/endpoints/enabled",
+            {"json": {"endpoint_ids": [1]}},
+            400,
+            '{"endpoint_ids": ..., "enabled": ...}',
+        ),
+        ("post", "/api/endpoints/delete", {"json": {"endpoint_ids": []}}, 400, "1-100"),
     ],
 )
 def test_bad_requests(env, method, url, kwargs, status, error):
@@ -752,3 +784,33 @@ def test_log_level_sync_ignores_a_missing_database(tmp_path):
     before = root.level
     LogLevelSync(str(tmp_path / "missing.db")).maybe_apply()
     assert root.level == before
+
+
+def test_index_has_selection_bulk_actions_and_no_subject_column(env):
+    client, _, _ = env
+
+    html = client.get("/").get_data(as_text=True)
+
+    for element in (
+        "selectAll",
+        "bulkBar",
+        "bulkCheck",
+        "bulkEnable",
+        "bulkDisable",
+        "bulkDelete",
+        "checkAllBtn",
+    ):
+        assert f'id="{element}"' in html
+    assert "<th>Subject</th>" not in html
+    assert "<th>Issuer</th>" in html
+
+
+def test_endpoints_api_has_a_short_issuer(env):
+    client, db, _ = env
+    endpoint_id = add(db, "a.test")
+    insert_check(db, endpoint_id, issuer="CN=R11,O=Let's Encrypt,C=US")
+
+    [ep] = client.get("/api/endpoints").json["endpoints"]
+
+    assert ep["issuer_short"] == "Let's Encrypt R11"
+    assert ep["issuer"] == "CN=R11,O=Let's Encrypt,C=US"
