@@ -18,10 +18,17 @@ class FakeWorker:
         self.cycles = 0
         self.deliveries = 0
         self.unchecked = 0  # how many calls of check_unchecked() still find work
+        self.queued = 0  # how many calls of check_queued() still find work (D53)
 
     def delete_old_checks(self):
         self.retentions = getattr(self, "retentions", 0) + 1
         return 0
+
+    def check_queued(self):
+        if self.queued:
+            self.queued -= 1
+            return True
+        return False
 
     def check_unchecked(self):
         if self.unchecked:
@@ -126,6 +133,18 @@ def test_backlog_of_unchecked_endpoints_skips_the_sleep(db, tmp_path):
     assert loop.backlog is False
 
 
+def test_queued_checks_go_first_and_skip_the_sleep(db, tmp_path):
+    loop, worker, _, _ = make_loop(db, tmp_path)
+    worker.queued, worker.unchecked = 1, 1
+
+    loop.tick()
+    assert (worker.queued, worker.unchecked, loop.backlog) == (0, 1, True)
+    loop.tick()
+    assert (worker.unchecked, loop.backlog) == (0, True)
+    loop.tick()
+    assert loop.backlog is False
+
+
 def test_run_survives_a_failing_tick_and_stops(db, tmp_path, monkeypatch):
     loop, _, _, _ = make_loop(db, tmp_path)
     monkeypatch.setattr(worker_main, "TICK_SECONDS", 0.01)
@@ -224,7 +243,7 @@ def test_main_starts_and_stops(monkeypatch, tmp_path):
     assert len(ran) == 1
     assert (tmp_path / "ipc" / "requests").is_dir()
     log_text = (tmp_path / "logs" / "worker.log").read_text()
-    assert "event=worker_ready schema_version=4" in log_text
+    assert "event=worker_ready schema_version=5" in log_text
     assert "event=email_alerts state=off reason=SMTP_HOST_not_set" in log_text
     assert "event=stop component=worker" in log_text
 

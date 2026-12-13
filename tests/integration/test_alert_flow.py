@@ -14,7 +14,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from tests.conftest import make_cert
-from tests.smtp_server import LocalSmtpServer
+from tests.smtp_server import LocalSmtpServer, trusted_starttls
 from tests.tls_server import LocalServer, write_cert_and_key
 from tests.unit.test_service import add
 from tlsight.common.config import SmtpConfig, WorkerConfig
@@ -36,7 +36,7 @@ def smtp(port):
     return SmtpConfig(
         host="127.0.0.1",
         port=port,
-        tls="none",
+        tls="starttls",
         mail_from="monitor@example.test",
         alert_to=("ops@example.test",),
         timeout_seconds=3,
@@ -60,6 +60,7 @@ class Env:
         self.now = T0
         monkeypatch.setattr(service, "utc_now", lambda: self.now)
         self.real_connect = checker._connect
+        self.smtp_tls = trusted_starttls(tmp_path, monkeypatch)
 
     def worker(self, smtp_port):
         config = WorkerConfig(db_path=self.db, smtp=smtp(smtp_port))
@@ -107,7 +108,7 @@ def subjects(server):
 
 def test_alert_flow_sends_every_email_once(env):
     expires = T0 + timedelta(days=20, hours=1)
-    with env.serve(expires, serial=1), LocalSmtpServer() as mail:
+    with env.serve(expires, serial=1), LocalSmtpServer(tls_context=env.smtp_tls) as mail:
         worker = env.worker(mail.port)
         worker.run_cycle()  # 20 days left: 30-day threshold
         worker.run_cycle()  # same state: nothing new
@@ -131,7 +132,10 @@ def test_alert_flow_sends_every_email_once(env):
         restarted.deliver_alerts()
         assert subjects(mail)[2:] == ["Subject: [TLSight] EXPIRED: a.test:443"]
 
-    with env.serve(T0 + timedelta(days=400), serial=2), LocalSmtpServer() as mail:
+    with (
+        env.serve(T0 + timedelta(days=400), serial=2),
+        LocalSmtpServer(tls_context=env.smtp_tls) as mail,
+    ):
         renewed = env.worker(mail.port)
         renewed.run_cycle()  # new certificate: recovery
         renewed.run_cycle()

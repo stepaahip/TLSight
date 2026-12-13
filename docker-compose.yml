@@ -44,7 +44,7 @@ services:
     environment:
       # Host names the UI is opened with; keep localhost (health checks use it).
       TRUSTED_HOSTS: ${TRUSTED_HOSTS:-localhost,127.0.0.1,[::1]}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_LEVEL: ${LOG_LEVEL:-}
     volumes:
       - data:/data:ro
       - ipc:/ipc
@@ -58,23 +58,27 @@ services:
     <<: *hardening
     image: ghcr.io/stepaahip/tlsight/worker:1.0.0-rc.1
     environment:
-      CHECK_INTERVAL_SECONDS: ${CHECK_INTERVAL_SECONDS:-43200}
-      CHECK_RETENTION_DAYS: ${CHECK_RETENTION_DAYS:-365}
+      # Empty means the built-in default. The Settings page can override CHECK_INTERVAL_SECONDS,
+      # CHECK_RETENTION_DAYS, ALERT_THRESHOLDS_DAYS, EMAIL_ALERTS, SMTP_FROM, ALERT_TO and THEME
+      # (docs/configuration.md); it shows whether a value comes from .env or the default.
+      CHECK_INTERVAL_SECONDS: ${CHECK_INTERVAL_SECONDS:-}
+      CHECK_RETENTION_DAYS: ${CHECK_RETENTION_DAYS:-}
       RUN_ON_STARTUP: ${RUN_ON_STARTUP:-true}
       ALLOWED_PORTS: ${ALLOWED_PORTS:-443,8443}
       ALLOWED_PRIVATE_NETWORKS: ${ALLOWED_PRIVATE_NETWORKS:-}
       DOCKER_SUBNETS: ${APP_SUBNET:-192.168.250.0/24},${FRONTEND_SUBNET:-192.168.251.0/24},${EGRESS_SUBNET:-192.168.252.0/24}
       MAX_ENDPOINTS: ${MAX_ENDPOINTS:-1000}
-      ALERT_THRESHOLDS_DAYS: ${ALERT_THRESHOLDS_DAYS:-30,14,7,1}
+      ALERT_THRESHOLDS_DAYS: ${ALERT_THRESHOLDS_DAYS:-}
       ALERT_ERROR_AFTER_FAILURES: ${ALERT_ERROR_AFTER_FAILURES:-3}
-      EMAIL_ALERTS: ${EMAIL_ALERTS:-on}
+      EMAIL_ALERTS: ${EMAIL_ALERTS:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_TLS: ${SMTP_TLS:-starttls}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_FROM: ${SMTP_FROM:-}
       ALERT_TO: ${ALERT_TO:-}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      THEME: ${THEME:-}
+      LOG_LEVEL: ${LOG_LEVEL:-}
     volumes:
       - data:/data
       - ipc:/ipc

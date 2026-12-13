@@ -438,6 +438,19 @@ def test_send_test_email(setup):
     assert (failed["status"], failed["error"]) == ("error", "SMTP authentication failed (535)")
 
 
+def test_test_email_is_refused_while_email_alerts_are_off(setup):
+    processor, _, _ = setup
+    processor.worker.reconfigure(replace(processor.config, email_alerts_switch=False))
+
+    result = call(processor, "send_test_email")
+
+    assert (result["status"], result["error"]) == (
+        "denied",
+        "email alerts are off (EMAIL_ALERTS=off); switch them on first",
+    )
+    assert processor.worker.send.sent == []
+
+
 def test_internal_error_becomes_error_result(setup, caplog):
     processor, db, _ = setup
     endpoint_id = add(db, "a.test")
@@ -614,3 +627,72 @@ def test_endpoint_disabled_during_cycle_is_skipped(setup):
     assert processor.worker.check.calls == ["a.test"]  # skipped before connecting
     with connect_ro(db) as conn:
         assert conn.execute("SELECT count(*) FROM checks").fetchone()[0] == 1
+
+
+# -- bulk actions (D53) ----------------------------------------------------------------------
+
+
+def test_check_endpoints_queues_and_runs_in_the_background(setup, caplog):
+    processor, db, _ = setup
+    caplog.set_level(logging.INFO, "tlsight.worker")
+    a, b = add(db, "a.test"), add(db, "b.test")
+    off = add(db, "off.test", enabled=False)
+
+    result = call(processor, "check_endpoints", {"endpoint_ids": [b, a, off, 99]})
+
+    assert result["status"] == "ok"
+    assert result["data"] == {"endpoint_ids": [b, a], "queued": 2, "skipped": [off, 99]}
+    assert rows(db, "SELECT count(*) FROM checks") == [(0,)]  # not checked in the request
+    again = call(processor, "check_endpoints", {"endpoint_ids": [a]})
+    assert again["data"]["queued"] == 0  # already waiting
+    assert "event=checks_queued requested=4 queued=2 skipped=2 all=False" in caplog.text
+
+    worker = processor.worker
+    assert worker.check_queued() is True
+    assert worker.check_queued() is True
+    assert worker.check_queued() is False
+    assert worker.check.calls == ["b.test", "a.test"]
+    assert rows(db, "SELECT endpoint_id, trigger FROM checks ORDER BY id") == [
+        (b, "manual"),
+        (a, "manual"),
+    ]
+
+
+def test_check_all_queues_enabled_endpoints(setup):
+    processor, db, _ = setup
+    a, b = add(db, "a.test"), add(db, "b.test")
+    add(db, "off.test", enabled=False)
+
+    result = call(processor, "check_all")
+
+    assert result["data"] == {"endpoint_ids": [a, b], "queued": 2, "skipped": []}
+    assert list(processor.worker.check_queue) == [a, b]
+
+
+def test_queued_check_skips_deleted_and_disabled(setup):
+    processor, db, _ = setup
+    a, b = add(db, "a.test"), add(db, "b.test")
+    call(processor, "check_endpoints", {"endpoint_ids": [a, b]})
+    call(processor, "delete_endpoints", {"endpoint_ids": [a]})
+    call(processor, "update_endpoints", {"endpoint_ids": [b], "enabled": False})
+
+    while processor.worker.check_queued():
+        pass
+
+    assert processor.worker.check.calls == []
+    assert rows(db, "SELECT count(*) FROM checks") == [(0,)]
+
+
+def test_update_and_delete_endpoints(setup):
+    processor, db, _ = setup
+    a, b, c = add(db, "a.test"), add(db, "b.test"), add(db, "c.test")
+
+    result = call(processor, "update_endpoints", {"endpoint_ids": [a, b, 99], "enabled": False})
+
+    assert result["data"] == {"updated": [a, b], "not_found": [99], "enabled": False}
+    assert rows(db, "SELECT id, enabled FROM endpoints ORDER BY id") == [(a, 0), (b, 0), (c, 1)]
+
+    result = call(processor, "delete_endpoints", {"endpoint_ids": [a, c, 99]})
+
+    assert result["data"] == {"deleted": [a, c], "not_found": [99]}
+    assert rows(db, "SELECT id FROM endpoints") == [(b,)]

@@ -22,7 +22,8 @@ from tlsight.common.config import WebConfig, load_web_config
 from tlsight.common.db import connect_ro
 from tlsight.common.logs import ACCESS_LOGGER, log_startup, setup_access_log, setup_logging
 from tlsight.common.version import COPYRIGHT_HOLDER, FIRST_YEAR, PROJECT_URL, build_info
-from tlsight.web import certfiles, csvfile, metrics, queries
+from tlsight.web import certfiles, csvfile, metrics, queries, settings_view
+from tlsight.web.loglevel import LogLevelSync
 
 log = logging.getLogger("tlsight.web")
 access_log = logging.getLogger(ACCESS_LOGGER)
@@ -84,6 +85,14 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
         JSON_SORT_KEYS=False,
         SEND_FILE_MAX_AGE_DEFAULT=0,
     )
+
+    # LOG_LEVEL from the Settings page; only where this app owns the logging setup.
+    level_sync = LogLevelSync(config.db_path) if configure_logging else None
+
+    @app.before_request
+    def sync_log_level() -> None:
+        if level_sync is not None:
+            level_sync.maybe_apply()
 
     def body() -> dict[str, Any]:
         data = request.get_json(silent=True)
@@ -174,7 +183,29 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
             "app_version": build.display(),
             "project_url": PROJECT_URL,
             "copyright": f"© {years} {COPYRIGHT_HOLDER}",
+            "theme": page_theme(),
         }
+
+    def page_theme() -> str:
+        """Theme from the Settings page (D52); "system" until the worker reports one."""
+        try:
+            with connect_ro(config.db_path) as conn:
+                return settings_view.theme(queries.settings(conn))
+        except sqlite3.Error:
+            return "system"
+
+    @app.get("/settings")
+    def settings_page() -> str:
+        with connect_ro(config.db_path) as conn:
+            data = queries.settings(conn)
+        return render_template(
+            "settings.html",
+            sections=settings_view.sections(data) if data else None,
+            smtp=(data or {}).get("smtp") or {},
+            email_state=settings_view.email_state((data or {}).get("email_alerts")),
+            email_on=(data or {}).get("email_alerts") == "on",
+            error=(data or {}).get("error"),
+        )
 
     @app.get("/about")
     def about() -> str:
@@ -392,9 +423,45 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
     def check_endpoint(endpoint_id: int) -> tuple[Response, int]:
         return submit("check_endpoint", {"endpoint_id": endpoint_id})
 
+    # -- bulk actions (D53); the UI sends larger selections in chunks of ipc.MAX_BULK_IDS ----
+
+    def _ids_body(*extra: str) -> dict[str, Any]:
+        data = body()
+        if set(data) != {"endpoint_ids", *extra}:
+            fields = ", ".join(f'"{name}": ...' for name in ("endpoint_ids", *extra))
+            raise ipc.RequestRejected(f"body must be {{{fields}}}")
+        return data
+
+    @app.post("/api/endpoints/check")
+    def check_endpoints() -> tuple[Response, int]:
+        return submit("check_endpoints", {"endpoint_ids": _ids_body()["endpoint_ids"]})
+
+    @app.post("/api/endpoints/check-all")
+    def check_all() -> tuple[Response, int]:
+        return submit("check_all", {})
+
+    @app.post("/api/endpoints/enabled")
+    def update_endpoints() -> tuple[Response, int]:
+        data = _ids_body("enabled")
+        return submit(
+            "update_endpoints", {"endpoint_ids": data["endpoint_ids"], "enabled": data["enabled"]}
+        )
+
+    @app.post("/api/endpoints/delete")
+    def delete_endpoints() -> tuple[Response, int]:
+        return submit("delete_endpoints", {"endpoint_ids": _ids_body()["endpoint_ids"]})
+
     @app.post("/api/check")
     def adhoc_check() -> tuple[Response, int]:
         return submit("adhoc_check", _target_params(body()))
+
+    @app.post("/api/settings")
+    def set_settings() -> tuple[Response, int]:
+        # {"values": {KEY: "value" | null}}: null resets KEY to its .env value (D52).
+        data = body()
+        if set(data) != {"values"}:
+            raise ipc.RequestRejected('body must be {"values": {"KEY": "value" | null}}')
+        return submit("set_settings", {"values": data["values"]})
 
     @app.post("/api/test-email")
     def test_email() -> tuple[Response, int]:

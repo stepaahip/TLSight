@@ -260,3 +260,67 @@ def test_submit_refuses_request_over_4_kib(ipc_dir):
     with pytest.raises(ipc.RequestRejected, match="larger than 4096"):
         ipc.submit(ipc_dir, "import_endpoints", {"rows": rows}, now=NOW, max_pending=10)
     assert ipc.pending_count(ipc_dir) == 0
+
+
+# -- set_settings (D52) ------------------------------------------------------------------------
+
+
+def test_settings_shape_accepted():
+    values = {"ALERT_TO": "a@example.test", "THEME": None}
+
+    checked = ipc.validate_params("set_settings", {"values": values})
+
+    assert checked == {"values": {"THEME": None, "ALERT_TO": "a@example.test"}}
+
+
+@pytest.mark.parametrize(
+    ("values", "reason"),
+    [
+        ({}, "values must be a non-empty object"),
+        (["THEME"], "values must be a non-empty object"),
+        ({"SMTP_HOST": "evil.test"}, "unknown settings: SMTP_HOST"),
+        ({"SMTP_PASSWORD_FILE": "/etc/shadow"}, "unknown settings: SMTP_PASSWORD_FILE"),
+        ({"DB_PATH": "/data/other.db"}, "unknown settings: DB_PATH"),
+        ({"THEME": 1}, "values.THEME must be null or text"),
+        ({"EMAIL_ALERTS": True}, "values.EMAIL_ALERTS must be null or text"),
+        ({"THEME": "  "}, "values.THEME must be null or text"),
+        ({"ALERT_TO": "a" * 1025}, "values.ALERT_TO must be null or text"),
+        ({"SMTP_FROM": "a@b.test\nBcc: x@evil.test"}, "values.SMTP_FROM must be null or text"),
+    ],
+)
+def test_settings_shape_rejected(values, reason):
+    with pytest.raises(ipc.RequestRejected, match=re.escape(reason)):
+        ipc.validate_params("set_settings", {"values": values})
+
+
+# -- bulk actions (D53) ------------------------------------------------------------------------
+
+
+def test_bulk_shape_accepted(ipc_dir):
+    ids = list(range(1, ipc.MAX_BULK_IDS + 1))
+
+    assert ipc.validate_params("check_endpoints", {"endpoint_ids": ids}) == {"endpoint_ids": ids}
+    assert ipc.validate_params("check_all", {}) == {}
+    checked = ipc.validate_params("update_endpoints", {"endpoint_ids": [3], "enabled": False})
+    assert checked == {"endpoint_ids": [3], "enabled": False}
+    # a full chunk of the largest ids still fits in one 4 KiB request file
+    big = list(range(2**63 - ipc.MAX_BULK_IDS, 2**63))
+    ipc.submit(ipc_dir, "delete_endpoints", {"endpoint_ids": big}, now=NOW, max_pending=10)
+    assert ipc.pending_count(ipc_dir) == 1
+
+
+@pytest.mark.parametrize(
+    ("params", "reason"),
+    [
+        ({"endpoint_ids": []}, "endpoint_ids must be a list of 1-100 endpoint ids"),
+        ({"endpoint_ids": 5}, "endpoint_ids must be a list of 1-100"),
+        ({"endpoint_ids": list(range(1, 102))}, "endpoint_ids must be a list of 1-100"),
+        ({"endpoint_ids": [1, "2"]}, "endpoint_ids[1] must be a positive integer"),
+        ({"endpoint_ids": [True]}, "endpoint_ids[0] must be a positive integer"),
+        ({"endpoint_ids": [0]}, "endpoint_ids[0] must be a positive integer"),
+        ({"endpoint_ids": [1, 1]}, "endpoint_ids has duplicates"),
+    ],
+)
+def test_bulk_shape_rejected(params, reason):
+    with pytest.raises(ipc.RequestRejected, match=re.escape(reason)):
+        ipc.validate_params("check_endpoints", params)

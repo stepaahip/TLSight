@@ -9,12 +9,17 @@ const IMPORT_CHUNK_ROWS = 20;      // ipc.MAX_IMPORT_ROWS
 const IMPORT_CHUNK_BYTES = 3000;   // JSON body per chunk; the request file is capped at 4 KiB
 const WATCH_MS = 3000;             // refresh while imported endpoints wait for their first check
 const MAX_LISTED_ERRORS = 10;
+const BULK_CHUNK_IDS = 100;        // ipc.MAX_BULK_IDS
+const BULK_CHUNK_BYTES = 3000;     // JSON body per chunk; the request file is capped at 4 KiB
 
 let allEndpoints = [];
 const pending = new Map();         // endpoint id → "working…" label
 const watched = new Set();         // imported endpoint ids without a first check yet
 let watchStats = { ok: 0, failed: [], fresh: [] };  // fresh: failures not shown yet
 let importing = false;
+const selected = new Set();        // endpoint ids ticked in the table (D53)
+const rechecks = new Map();        // queued check: endpoint id → last_checked_at before it
+let recheckStats = { ok: 0, failed: [] };
 let sortKey = localStorage.getItem("sortKey") || "";
 let sortDir = localStorage.getItem("sortDir") === "desc" ? -1 : 1;
 
@@ -30,6 +35,7 @@ async function loadEndpoints() {
     }
     allEndpoints = data.endpoints || [];
     reportWatched();
+    reportRechecked();
     const w = data.worker;
     showWorkerHealth(w);
     $("workerText").textContent = w && w.last_cycle_finished_at
@@ -157,34 +163,50 @@ function renderRow(ep, index) {
   const actions = el("div", { class: "actions" },
     el("button", {
       type: "button", class: "btn btn-sm btn-outline", disabled: busy || !ep.enabled,
-      title: ep.enabled ? null : "endpoint is disabled", onclick: () => runCheck(ep),
-    }, "Run"),
+      title: ep.enabled ? "check now" : "endpoint is disabled", onclick: () => runCheck(ep),
+    }, "Check"),
     el("button", { type: "button", class: "btn btn-sm btn-danger", disabled: busy, onclick: () => deleteEndpoint(ep) }, "Delete"));
 
   // The "working…" label goes under the control that started it, in a line every row
   // reserves, so the columns never move.
-  const label = busy ? pending.get(ep.id) : "";
+  const queued = !busy && rechecks.has(ep.id);
+  const label = busy ? pending.get(ep.id) : (queued ? "queued…" : "");
   const isToggle = label === "enabling…" || label === "disabling…";
   const withLabel = (control, shown) =>
     el("div", { class: "cell-stack" }, control,
       el("span", { class: "working", "aria-live": "polite" }, shown ? label : ""));
 
+  const box = el("input", {
+    type: "checkbox", "aria-label": `Select ${target(ep)}`,
+    onchange: (event) => {
+      if (event.target.checked) selected.add(ep.id); else selected.delete(ep.id);
+      updateSelection(visibleEndpoints());
+    },
+  });
+  box.checked = selected.has(ep.id);
+
   return el("tr", { dataset: { id: ep.id }, class: ep.enabled ? "" : "row-off" },
+    el("td", { class: "select-col" }, box),
     el("td", {}, String(index + 1)),
     el("td", { class: "nowrap" }, el("a", { href: `/endpoints/${ep.id}`, title: "certificate details and history" }, el("code", {}, ep.host))),
     el("td", {}, String(ep.port)),
     ipCell(ep),
     daysCell,
     el("td", { class: "nowrap" }, fmtTs(ep.last_checked_at)),
-    el("td", { class: "small" }, failed ? el("span", { class: "error-text" }, ep.last_error || "") : dnNode(ep.subject)),
-    el("td", { class: "small" }, failed ? "" : dnNode(ep.issuer)),
+    // Issuer in short (D53); the full DN in the tooltip and on the endpoint page.
+    el("td", { class: "small" }, failed
+      ? el("span", { class: "error-text" }, ep.last_error || "")
+      : el("span", { title: ep.issuer || "" }, ep.issuer_short || "")),
     el("td", {}, withLabel(toggle, isToggle)),
-    el("td", {}, withLabel(actions, busy && !isToggle)));
+    el("td", {}, withLabel(actions, (busy && !isToggle) || queued)));
 }
 
 function render() {
   const items = visibleEndpoints();
+  const ids = new Set(allEndpoints.map((ep) => ep.id));
+  for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);  // deleted meanwhile
   $("tbody").replaceChildren(...items.map(renderRow));
+  updateSelection(items);
   $("emptyText").hidden = items.length > 0 || allEndpoints.length === 0;
   const total = allEndpoints.length;
   $("statusText").textContent =
@@ -204,6 +226,151 @@ function highlightRow(id) {
   tr.classList.add("highlight");
   setTimeout(() => tr.classList.remove("highlight"), 4000);
   return tr.firstElementChild.textContent;
+}
+
+// -- selection and bulk actions (D53) --------------------------------------------------
+
+// Header checkbox: ticked when every shown row is selected, a dash when some are.
+function updateSelection(items) {
+  const shown = items.filter((ep) => selected.has(ep.id)).length;
+  $("selectAll").checked = items.length > 0 && shown === items.length;
+  $("selectAll").indeterminate = shown > 0 && shown < items.length;
+  for (const id of ["bulkCheck", "bulkEnable", "bulkDisable", "bulkDelete", "bulkClear"]) {
+    $(id).hidden = selected.size === 0;
+  }
+  const hidden = selected.size - shown;
+  $("bulkCount").textContent = `Selected: ${selected.size}` +
+    (hidden > 0 ? ` (${hidden} not shown by the search)` : "");
+}
+
+function idChunks(ids) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += BULK_CHUNK_IDS) {
+    let chunk = ids.slice(i, i + BULK_CHUNK_IDS);
+    while (JSON.stringify({ endpoint_ids: chunk }).length > BULK_CHUNK_BYTES) {
+      chunk = chunk.slice(0, Math.ceil(chunk.length / 2));
+    }
+    out.push(chunk);
+    i -= BULK_CHUNK_IDS - chunk.length;
+  }
+  return out;
+}
+
+// Sends the ids in chunks; returns {data: [result.data…], errors: [text…]}.
+async function bulkRequest(path, extra, working) {
+  const ids = [...selected].sort((a, b) => a - b);
+  const data = [], errors = [];
+  setBulkBusy(true, working);
+  try {
+    for (const chunk of idChunks(ids)) {
+      let result;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        result = await workerAction("POST", path, { endpoint_ids: chunk, ...extra });
+        if (!(result.status === "http" && /too many pending/.test(result.error))) break;
+        await sleep(1000);  // queue full (429): wait and send the chunk again
+      }
+      if (result.status === "ok") data.push(result.data); else errors.push(failureText(result));
+    }
+  } finally {
+    setBulkBusy(false, "");
+  }
+  return { data, errors };
+}
+
+function setBulkBusy(busy, working) {
+  for (const id of ["bulkCheck", "bulkEnable", "bulkDisable", "bulkDelete", "bulkClear", "checkAllBtn"]) {
+    $(id).disabled = busy;
+  }
+  $("bulkWorking").textContent = working;
+}
+
+function nameOf(id) {
+  const ep = allEndpoints.find((e) => e.id === id);
+  return ep ? target(ep) : `#${id}`;
+}
+
+// Remembers the queued checks; the table refreshes until each has a new result.
+function trackChecks(ids) {
+  const byId = new Map(allEndpoints.map((ep) => [ep.id, ep]));
+  if (!rechecks.size) recheckStats = { ok: 0, failed: [] };
+  for (const id of ids) {
+    if (!rechecks.has(id)) rechecks.set(id, byId.get(id)?.last_checked_at ?? null);
+  }
+}
+
+function reportRechecked() {
+  if (!rechecks.size) return;
+  const byId = new Map(allEndpoints.map((ep) => [ep.id, ep]));
+  for (const [id, before] of [...rechecks]) {
+    const ep = byId.get(id);
+    if (!ep || !ep.enabled) { rechecks.delete(id); continue; }  // deleted or disabled meanwhile
+    if (!ep.last_checked_at || ep.last_checked_at === before) continue;
+    rechecks.delete(id);
+    if (ep.last_ok === false) recheckStats.failed.push(`${target(ep)}: ${ep.last_error}`);
+    else recheckStats.ok += 1;
+  }
+  if (!rechecks.size) {
+    const { ok, failed } = recheckStats;
+    showMessage(`Checks finished: ${ok} ok, ${failed.length} failed.` +
+      listErrors("Check failed", failed), failed.length > 0);
+  }
+}
+
+function queuedText(results, errors) {
+  const ids = results.flatMap((d) => d.endpoint_ids);
+  const skipped = results.flatMap((d) => d.skipped);
+  let text = ids.length
+    ? `Checking ${ids.length} endpoint(s) in the background; the table updates as results arrive.`
+    : "Nothing to check.";
+  if (skipped.length) text += `\nSkipped ${skipped.length} disabled or deleted endpoint(s).`;
+  return text + listErrors("Not queued", errors);
+}
+
+async function bulkCheck() {
+  const { data, errors } = await bulkRequest("/api/endpoints/check", {}, "queueing…");
+  trackChecks(data.flatMap((d) => d.endpoint_ids));
+  render();
+  showMessage(queuedText(data, errors), errors.length > 0);
+}
+
+async function checkAll() {
+  setBulkBusy(true, "");
+  $("checkAllBtn").textContent = "Queueing…";
+  let result;
+  try {
+    result = await workerAction("POST", "/api/endpoints/check-all");
+  } finally {
+    setBulkBusy(false, "");
+    $("checkAllBtn").textContent = "Check all";
+  }
+  if (result.status !== "ok") {
+    showMessage(`Checks were not queued: ${failureText(result)}`, true);
+    return;
+  }
+  trackChecks(result.data.endpoint_ids);
+  render();
+  showMessage(queuedText([result.data], []));
+}
+
+async function bulkEnabled(enabled) {
+  const { data, errors } = await bulkRequest(
+    "/api/endpoints/enabled", { enabled }, enabled ? "enabling…" : "disabling…");
+  await loadEndpoints();
+  const updated = data.flatMap((d) => d.updated).length;
+  const verb = enabled ? "Enabled" : "Disabled";
+  showMessage(`${verb}: ${updated}.${listErrors("Failed", errors)}`, errors.length > 0);
+}
+
+async function bulkDelete() {
+  const ids = [...selected];
+  const names = ids.slice(0, MAX_LISTED_ERRORS).map(nameOf).join("\n");
+  const more = ids.length > MAX_LISTED_ERRORS ? `\n… and ${ids.length - MAX_LISTED_ERRORS} more` : "";
+  if (!confirm(`Delete ${ids.length} endpoint(s) and ALL their history?\n\n${names}${more}`)) return;
+  const { data, errors } = await bulkRequest("/api/endpoints/delete", {}, "deleting…");
+  const deleted = data.flatMap((d) => d.deleted);
+  deleted.forEach((id) => selected.delete(id));
+  await loadEndpoints();
+  showMessage(`Deleted: ${deleted.length}.${listErrors("Failed", errors)}`, errors.length > 0);
 }
 
 // -- actions ---------------------------------------------------------------------------
@@ -474,6 +641,18 @@ document.querySelectorAll(".sort-btn").forEach((btn) => {
   });
 });
 $("searchInput").addEventListener("input", render);
+$("selectAll").addEventListener("change", (event) => {
+  for (const ep of visibleEndpoints()) {
+    if (event.target.checked) selected.add(ep.id); else selected.delete(ep.id);
+  }
+  render();
+});
+$("bulkCheck").addEventListener("click", bulkCheck);
+$("bulkEnable").addEventListener("click", () => bulkEnabled(true));
+$("bulkDisable").addEventListener("click", () => bulkEnabled(false));
+$("bulkDelete").addEventListener("click", bulkDelete);
+$("bulkClear").addEventListener("click", () => { selected.clear(); render(); });
+$("checkAllBtn").addEventListener("click", checkAll);
 $("addForm").addEventListener("submit", addEndpoint);
 $("addCaBtn").addEventListener("click", () => $("addCaFile").click());
 $("addCaFile").addEventListener("change", (event) => {
@@ -489,9 +668,10 @@ $("importFile").addEventListener("change", (event) => {
   if (file) importCsv(file);
 });
 
-// Faster refresh while imported endpoints wait for their first check (D43).
+// Faster refresh while imported endpoints wait for their first check (D43) or queued
+// checks wait for their result (D53).
 setInterval(() => {
-  if (watched.size && !document.hidden && pending.size === 0) loadEndpoints();
+  if ((watched.size || rechecks.size) && !document.hidden && pending.size === 0) loadEndpoints();
 }, WATCH_MS);
 
 // Auto-refresh (D41); skipped while the tab is hidden or an action is running.

@@ -16,9 +16,23 @@ from pathlib import PurePosixPath
 from typing import Literal
 
 type Network = ipaddress.IPv4Network | ipaddress.IPv6Network
-type SmtpTls = Literal["starttls", "ssl", "none"]
+type SmtpTls = Literal["starttls", "ssl"]
 
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+THEMES = ("system", "light", "dark")
+# Variables that the Settings page may override (roadmap D52), in page order. The worker
+# validates a new value with the same loader as the environment.
+SETTINGS_KEYS = (
+    "THEME",
+    "CHECK_INTERVAL_SECONDS",
+    "CHECK_RETENTION_DAYS",
+    "EMAIL_ALERTS",
+    "SMTP_FROM",
+    "ALERT_TO",
+    "ALERT_THRESHOLDS_DAYS",
+    "LOG_LEVEL",
+)
+MAX_SETTING_CHARS = 1024  # also the CHECK in migration 005
 DEFAULT_TRUSTED_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 DEFAULT_ALLOWED_PORTS = (443, 8443)
 DEFAULT_ALERT_THRESHOLDS_DAYS = (30, 14, 7, 1)
@@ -26,7 +40,8 @@ DEFAULT_ALERT_THRESHOLDS_DAYS = (30, 14, 7, 1)
 DEFAULT_DOCKER_SUBNETS = ("192.168.250.0/24", "192.168.251.0/24", "192.168.252.0/24")
 # Path of the Docker secret file, not a secret itself.
 DEFAULT_SMTP_PASSWORD_FILE = "/run/secrets/smtp_password"  # noqa: S105
-SMTP_TLS_MODES: tuple[SmtpTls, ...] = ("starttls", "ssl", "none")
+# No plain-text mode: alerts and the SMTP password always travel over TLS (roadmap D52).
+SMTP_TLS_MODES: tuple[SmtpTls, ...] = ("starttls", "ssl")
 
 
 class ConfigError(ValueError):
@@ -201,6 +216,7 @@ class WorkerConfig:
     alert_error_after_failures: int = 3
     smtp: SmtpConfig = field(default_factory=SmtpConfig)
     email_alerts_switch: bool = True  # EMAIL_ALERTS=on|off: pause emails, keep the SMTP setup
+    theme: str = "system"  # UI colour theme; the worker publishes it for web (roadmap D52)
 
     @property
     def email_alerts(self) -> bool:
@@ -211,8 +227,12 @@ class WorkerConfig:
         """Why alert emails are on or off, for the startup log."""
         if not self.email_alerts_switch:
             return "off reason=EMAIL_ALERTS=off"
-        if not self.smtp.enabled:
+        if not self.smtp.host:
             return "off reason=SMTP_HOST_not_set"
+        if not self.smtp.mail_from:
+            return "off reason=SMTP_FROM_not_set"
+        if not self.smtp.alert_to:
+            return "off reason=ALERT_TO_not_set"
         return "on"
 
     def startup_warnings(self) -> list[str]:
@@ -221,8 +241,12 @@ class WorkerConfig:
         if self.allowed_private_networks:
             nets = ", ".join(str(n) for n in self.allowed_private_networks)
             warnings.append(f"ALLOWED_PRIVATE_NETWORKS is set: checks may reach {nets}")
-        if self.smtp.host and self.smtp.tls == "none":
-            warnings.append("SMTP_TLS=none: SMTP credentials and alerts are sent in clear text")
+        if self.smtp.host and not self.smtp.enabled:
+            # Not an error: sender and recipients may be set on the Settings page (D52).
+            warnings.append(
+                "SMTP_HOST is set but SMTP_FROM or ALERT_TO is not: email alerts are off"
+                " until both are set (.env or the Settings page)"
+            )
         return warnings
 
 
@@ -278,6 +302,16 @@ def load_web_config(env: Mapping[str, str] | None = None) -> WebConfig:
     return config
 
 
+def _smtp_tls(e: _Env) -> SmtpTls:
+    if (e.raw("SMTP_TLS") or "").lower() == "none":
+        e.errors.append(
+            "SMTP_TLS: 'none' is not supported: alerts and the SMTP password would be sent"
+            " in clear text; use starttls (port 587) or ssl (port 465)"
+        )
+        return "starttls"
+    return e.choice("SMTP_TLS", "starttls", SMTP_TLS_MODES)
+
+
 def load_worker_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
     e = _Env(os.environ if env is None else env)
 
@@ -285,15 +319,13 @@ def load_worker_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
     smtp = SmtpConfig(
         host=e.text("SMTP_HOST"),
         port=smtp_port,
-        tls=e.choice("SMTP_TLS", "starttls", SMTP_TLS_MODES),
+        tls=_smtp_tls(e),
         user=e.text("SMTP_USER"),
         password_file=e.abs_path("SMTP_PASSWORD_FILE", DEFAULT_SMTP_PASSWORD_FILE),
         mail_from=_single(e, "SMTP_FROM", _email),
         alert_to=e.csv("ALERT_TO", (), _email),
         timeout_seconds=e.int("SMTP_TIMEOUT_SECONDS", 15, minimum=1, maximum=120),
     )
-    if smtp.host and not (smtp.mail_from and smtp.alert_to):
-        e.errors.append("SMTP_HOST is set: SMTP_FROM and ALERT_TO are required too")
 
     thresholds = e.csv("ALERT_THRESHOLDS_DAYS", DEFAULT_ALERT_THRESHOLDS_DAYS, _threshold)
     if not thresholds:
@@ -337,6 +369,7 @@ def load_worker_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
         alert_error_after_failures=e.int("ALERT_ERROR_AFTER_FAILURES", 3, minimum=1, maximum=100),
         smtp=smtp,
         email_alerts_switch=e.choice("EMAIL_ALERTS", "on", ("on", "off")) == "on",
+        theme=e.choice("THEME", "system", THEMES),
     )
     _raise_if_errors(e)
     return config

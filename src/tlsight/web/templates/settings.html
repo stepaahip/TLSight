@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en" data-theme="{{ theme }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TLSight – settings</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script src="{{ url_for('static', filename='common.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='settings.js') }}" defer></script>
+</head>
+<body>
+<main class="container settings">
+  <header class="page-header">
+    <h1><a href="/" class="brand" title="TLSight: TLS certificate expiry and trust monitor"><img src="{{ url_for('static', filename='logo.svg') }}" alt="TLSight" width="217" height="72"></a></h1>
+    <div class="header-side">
+      <div class="muted small">{{ app_version }}</div>
+    </div>
+  </header>
+  <h2 class="page-title">Settings</h2>
+
+  <div id="message" class="message" role="status" hidden>
+    <span id="messageText"></span>
+    <button type="button" class="message-close" id="messageClose" aria-label="Close">×</button>
+  </div>
+
+  {% if error %}
+  <div class="message error" role="alert" id="settingsError">Settings saved on this page were not applied when the worker started, so the .env values are used:
+{{ error }}
+Change or reset the values below.</div>
+  {% endif %}
+
+  {% if sections is none %}
+  <section class="card">
+    <p class="muted" id="notReported">The worker has not reported its settings yet. Reload the page in a moment.</p>
+  </section>
+  {% else %}
+  <p class="muted small settings-intro">A value set here overrides the same variable in <code>.env</code>;
+    <em>Reset to .env</em> (shown when <code>.env</code> has the variable) removes it again.
+    Changes apply at once, without a restart.</p>
+  <form id="settingsForm" novalidate autocomplete="off">
+    {% for section in sections %}
+    <section class="card">
+      <h2>{{ section.title }}</h2>
+      <div class="settings-grid">
+        {% for row in section.rows %}{% set f = row.field %}
+        <label class="settings-label" for="set-{{ f.key }}">{{ f.label }}</label>
+        <div class="settings-value">
+          <div class="settings-line">
+            {% if f.kind == "select" %}
+            <select id="set-{{ f.key }}" class="input settings-input" data-key="{{ f.key }}" data-kind="{{ f.kind }}" data-initial="{{ row.value }}">
+              {% for option in f.options %}<option value="{{ option }}"{% if option == row.value %} selected{% endif %}>{{ option }}</option>{% endfor %}
+            </select>
+            {% elif f.kind in ("hours", "number") %}
+            <input id="set-{{ f.key }}" class="input settings-input settings-number" type="number" step="{{ 'any' if f.kind == 'hours' else '1' }}" min="{{ f.minimum }}" max="{{ f.maximum }}" value="{{ row.value }}" data-key="{{ f.key }}" data-kind="{{ f.kind }}" data-initial="{{ row.value }}">
+            {% else %}
+            <input id="set-{{ f.key }}" class="input settings-input" type="{{ 'email' if f.kind == 'email' else 'text' }}" maxlength="1000" value="{{ row.value }}" data-key="{{ f.key }}" data-kind="{{ f.kind }}" data-initial="{{ row.value }}">
+            {% endif %}
+            {% if f.unit %}<span class="muted">{{ f.unit }}</span>{% endif %}
+            <span class="source source-{{ row.source }}">{{ row.source_label }}</span>
+            {% if row.resettable %}<button type="button" class="btn btn-outline btn-sm reset-btn" data-key="{{ f.key }}">Reset to .env</button>{% endif %}
+          </div>
+          <div class="field-error" id="err-{{ f.key }}" role="alert" hidden></div>
+          <div class="muted small">{{ f.help }}{% if row.resettable %} In <code>.env</code>: {{ row.env_value }}.{% endif %}</div>
+        </div>
+        {% endfor %}
+      </div>
+      {% if section.title == "Email alerts" %}
+      <h3>SMTP connection</h3>
+      <p class="muted small section-help">These parameters are set in <code>.env</code> and
+        <code>secrets/smtp_password</code>.<br>
+        A change needs <code>docker compose up -d</code> (<a href="{{ project_url }}/blob/main/docs/configuration.md#email-alerts-optional" target="_blank" rel="noopener">configuration ↗</a>).</p>
+      <dl class="facts" id="smtpFacts">
+        <dt>Host</dt><dd>{{ smtp.host or "not set" }}</dd>
+        <dt>Port</dt><dd>{{ smtp.port }}</dd>
+        <dt>TLS</dt><dd>{{ smtp.tls }}</dd>
+        <dt>User</dt><dd>{{ smtp.user or "none (no login)" }}</dd>
+        <dt>State</dt><dd id="emailState">{{ email_state }}</dd>
+      </dl>
+      <div class="file-actions">
+        <button type="button" class="btn btn-outline" id="testEmailBtn"{% if not email_on %} disabled{% endif %}>Send test email</button>
+        <span class="muted small">{% if email_on %}Uses the saved settings: save changes first.{% else %}Email alerts are off: switch them on and save first.{% endif %}</span>
+        <span id="testEmailResult" role="status"></span>
+      </div>
+      {% endif %}
+    </section>
+    {% endfor %}
+    <div class="settings-actions">
+      <button type="submit" class="btn btn-primary" id="saveBtn">Save</button>
+      <span class="working" id="saveWorking"></span>
+    </div>
+    <div class="message error save-error" id="saveError" role="alert" hidden></div>
+  </form>
+  {% endif %}
+
+  {% include "_footer.html" %}
+</main>
+</body>
+</html>

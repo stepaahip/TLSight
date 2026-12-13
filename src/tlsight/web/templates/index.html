@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="{{ theme }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,11 +14,14 @@
   <header class="page-header">
     <div class="header-main">
       <h1><a href="/" class="brand" title="TLSight: TLS certificate expiry and trust monitor"><img src="{{ url_for('static', filename='logo.svg') }}" alt="TLSight" width="217" height="72"></a></h1>
-      <div class="muted small header-stats"><span id="statusText">loading…</span><span id="workerText"></span></div>
+      <div class="muted small header-stats" id="workerText"></div>
     </div>
     <div class="header-side">
       <div class="muted small" id="appVersion">{{ app_version }}</div>
-      <a class="btn btn-outline btn-sm" href="/metrics" target="_blank" rel="noopener">Metrics ↗</a>
+      <div class="header-links">
+        <a class="btn btn-outline btn-sm" href="/settings" id="settingsLink">Settings</a>
+        <a class="btn btn-outline btn-sm" href="/metrics" target="_blank" rel="noopener">Metrics ↗</a>
+      </div>
     </div>
   </header>
 
@@ -73,19 +76,35 @@
   </section>
 
   <section class="card">
-    <input id="searchInput" type="search" class="input input-sm search"
-           placeholder="Search host, IP, subject, issuer, error…" aria-label="Search">
+    <div class="table-toolbar">
+      <input id="searchInput" type="search" class="input input-sm search"
+             placeholder="Search host, IP, subject, issuer, error…" aria-label="Search">
+      <button type="button" class="btn btn-outline btn-sm" id="checkAllBtn"
+              title="Check every enabled endpoint now, in the background">Check all</button>
+    </div>
+    <div class="bulk-bar" id="bulkBar">
+      <div class="bulk-counts">
+        <span id="statusText">loading…</span>
+        <span id="bulkCount">Selected: 0</span>
+      </div>
+      <button type="button" class="btn btn-outline btn-sm" id="bulkCheck" hidden>Check</button>
+      <button type="button" class="btn btn-outline btn-sm" id="bulkEnable" hidden>Enable</button>
+      <button type="button" class="btn btn-outline btn-sm" id="bulkDisable" hidden>Disable</button>
+      <button type="button" class="btn btn-danger btn-sm" id="bulkDelete" hidden>Delete</button>
+      <button type="button" class="btn btn-outline btn-sm" id="bulkClear" hidden>Clear selection</button>
+      <span class="working" id="bulkWorking" aria-live="polite"></span>
+    </div>
     <div class="table-wrap">
       <table class="table">
         <thead>
         <tr>
+          <th class="select-col"><input type="checkbox" id="selectAll" aria-label="Select all shown endpoints"></th>
           <th>#</th>
           <th><button type="button" class="sort-btn" data-sort="host">Host</button></th>
           <th><button type="button" class="sort-btn" data-sort="port">Port</button></th>
           <th><button type="button" class="sort-btn" data-sort="connect_ip">Connect IP</button></th>
           <th><button type="button" class="sort-btn" data-sort="days">Days left</button></th>
           <th>Last checked (UTC)</th>
-          <th>Subject</th>
           <th>Issuer</th>
           <th>Enabled</th>
           <th>Actions</th>

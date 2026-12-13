@@ -20,9 +20,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `event=smtp_password_unusable`), not only at the first alert.
 - SonarQube Cloud job in CI (runs once `SONAR_TOKEN` is set) and Trivy results to Code scanning
   (once the repository is public).
+- Settings page (`/settings`, link in the header): theme (system, light, dark), check interval,
+  history retention, email alerts on/off, sender, recipients and alert thresholds. A value set
+  there overrides `.env` and applies at once, without a restart; each field shows where its
+  value comes from and can be reset to `.env` when `.env` sets it. The SMTP connection is shown read-only, and
+  "Send test email" is back as a button. `LOG_LEVEL` (web and worker together) is set there
+  too and applies without a restart. Invalid values are shown under their field and next to
+  Save.
+- Dark theme for every page.
+- Main page: a checkbox per row and "select all"; Check, Enable, Disable and Delete for the
+  selected endpoints, and a "Check all" button. Checks run in the background; the table
+  updates as results arrive and reports how many failed. The bar above the table always
+  shows the endpoint and selected counts; its buttons appear with a selection.
 
 ### Changed
 
+- "Send test email" works only while email alerts are on (the button is disabled, the API
+  answers `denied`).
+- Main page: the row button "Run" is now "Check", like the bulk action; the endpoint count
+  moved from the header to the selection bar (the header keeps the last cycle time).
+- Main page: the Subject column is gone (it repeated the host; still on the endpoint page and
+  in the search); Issuer shows a short name such as "Let's Encrypt R11", the full DN in the
+  tooltip.
 - Email alerts are optional: without SMTP settings nothing else is needed, alerts are not
   queued (INFO `event=alert_skipped`, was: an ERROR and a `failed` alert each time), and
   switching emails on later does not send what happened meanwhile.
@@ -32,6 +51,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - the worker mounts the directory `secrets/` instead of a Compose secret, so it must be
     readable by UID 10001: `sudo chown 10001:"$(id -g)" secrets && sudo chmod 2750 secrets`
     (only if you use an SMTP password).
+  - database migration `005` (Settings page) runs at the first start, after an automatic
+    backup.
+- `SMTP_TLS=none` is no longer accepted: alerts and the SMTP password always travel over TLS
+  (`starttls` or `ssl`), and a server that does not offer STARTTLS is refused.
+- `SMTP_HOST` without `SMTP_FROM` or `ALERT_TO` no longer stops the worker: email alerts stay
+  off with a WARNING until both are set (in `.env` or on the Settings page).
+- Compose passes the variables of the Settings page only when they are set in `.env`; the
+  built-in defaults are unchanged.
 - Dependabot also updates the base images in `docker/` and `docker/edge/` (the old setting
   looked only at the repository root) and holds HAProxy at the 3.4 LTS branch.
 

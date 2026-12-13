@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
+from collections import deque
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 
@@ -36,14 +37,26 @@ class Worker:
     config: WorkerConfig
     check: Checker = run_check
     send: Sender = mailer.send
+    # The process environment the configuration was loaded from; Settings page values are
+    # applied on top of it (roadmap D52). env_config: the configuration without them.
+    env: Mapping[str, str] = field(default_factory=dict)
+    env_config: WorkerConfig | None = None
     policy: TargetPolicy = field(init=False)
     timeouts: Timeouts = field(init=False)
+    # Checks asked for from the main page (D53), run one per loop tick in the background.
+    # In memory only: a restart drops the queue (the next cycle checks everything anyway).
+    check_queue: deque[int] = field(init=False, default_factory=deque)
 
     def __post_init__(self) -> None:
-        self.policy = TargetPolicy.from_config(self.config)
-        self.timeouts = Timeouts(
-            self.config.connect_timeout_seconds, self.config.handshake_timeout_seconds
-        )
+        if self.env_config is None:
+            self.env_config = self.config
+        self.reconfigure(self.config)
+
+    def reconfigure(self, config: WorkerConfig) -> None:
+        """Use a new effective configuration (Settings page); takes effect at once."""
+        self.config = config
+        self.policy = TargetPolicy.from_config(config)
+        self.timeouts = Timeouts(config.connect_timeout_seconds, config.handshake_timeout_seconds)
 
     # -- checks ---------------------------------------------------------------------------
 
@@ -157,6 +170,32 @@ class Worker:
             deleted = store.delete_checks_before(conn, cutoff)
         log.info("event=retention checks_deleted=%s cutoff=%s", deleted, cutoff)
         return deleted
+
+    def queue_checks(self, endpoint_ids: list[int]) -> int:
+        """Queue manual checks of enabled endpoints; returns how many were newly queued
+        (an endpoint already waiting is not queued twice)."""
+        waiting = set(self.check_queue)
+        queued = 0
+        for endpoint_id in endpoint_ids:
+            if endpoint_id not in waiting:
+                self.check_queue.append(endpoint_id)
+                waiting.add(endpoint_id)
+                queued += 1
+        return queued
+
+    def check_queued(self) -> bool:
+        """Run the oldest queued check. Returns True when the queue had an entry. An endpoint
+        deleted or disabled meanwhile is skipped."""
+        if not self.check_queue:
+            return False
+        endpoint_id = self.check_queue.popleft()
+        with connect_rw(self.config.db_path) as conn:
+            endpoint = store.get_endpoint(conn, endpoint_id)
+        if endpoint is None:
+            log.info("event=check_skipped endpoint_id=%s reason=deleted", endpoint_id)
+            return True
+        self.check_endpoint(endpoint, "manual", only_enabled=True)
+        return True
 
     def check_unchecked(self) -> bool:
         """Check the oldest enabled endpoint that has no check yet (CSV import adds rows

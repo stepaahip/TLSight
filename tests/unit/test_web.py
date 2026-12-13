@@ -196,6 +196,35 @@ def test_add_writes_request(env):
             {"host": "a.test", "port": 8443, "connect_ip": "192.0.2.1"},
         ),
         ("post", "/api/test-email", None, "send_test_email", {}),
+        (
+            "post",
+            "/api/settings",
+            {"values": {"THEME": "dark", "ALERT_TO": None}},
+            "set_settings",
+            {"values": {"THEME": "dark", "ALERT_TO": None}},
+        ),
+        (
+            "post",
+            "/api/endpoints/check",
+            {"endpoint_ids": [3, 1]},
+            "check_endpoints",
+            {"endpoint_ids": [3, 1]},
+        ),
+        ("post", "/api/endpoints/check-all", None, "check_all", {}),
+        (
+            "post",
+            "/api/endpoints/enabled",
+            {"endpoint_ids": [2], "enabled": True},
+            "update_endpoints",
+            {"endpoint_ids": [2], "enabled": True},
+        ),
+        (
+            "post",
+            "/api/endpoints/delete",
+            {"endpoint_ids": [2, 5]},
+            "delete_endpoints",
+            {"endpoint_ids": [2, 5]},
+        ),
     ],
 )
 def test_actions_write_requests(env, method, url, body, action, params):
@@ -278,6 +307,7 @@ def test_state_change_needs_header(env):
         ("delete", "/api/endpoints/1"),
         ("patch", "/api/endpoints/1"),
         ("post", "/api/test-email"),
+        ("post", "/api/settings"),
     ]:
         r = getattr(client, method)(url, json={"host": "a.test"})
         assert r.status_code == 403
@@ -312,6 +342,19 @@ def test_state_change_needs_header(env):
             400,
             "unknown fields: x",
         ),
+        ("post", "/api/settings", {"json": {"THEME": "dark"}}, 400, '{"values"'),
+        ("post", "/api/settings", {"json": {"values": {"SMTP_HOST": "x"}}}, 400, "unknown"),
+        ("post", "/api/settings", {"json": {"values": {"THEME": False}}}, 400, "null or text"),
+        ("post", "/api/endpoints/check", {"json": {"ids": [1]}}, 400, '{"endpoint_ids": ...}'),
+        ("post", "/api/endpoints/check", {"json": {"endpoint_ids": [1, 1]}}, 400, "duplicates"),
+        (
+            "post",
+            "/api/endpoints/enabled",
+            {"json": {"endpoint_ids": [1]}},
+            400,
+            '{"endpoint_ids": ..., "enabled": ...}',
+        ),
+        ("post", "/api/endpoints/delete", {"json": {"endpoint_ids": []}}, 400, "1-100"),
     ],
 )
 def test_bad_requests(env, method, url, kwargs, status, error):
@@ -585,7 +628,217 @@ def test_email_alerts_state_on_about_and_metrics(env, value, shown, metric):
 
     assert re.search(rf'<dd id="emailAlerts">{shown}', about)
     assert ("Please set <code>SMTP_*</code>" in about) == (value == 0)
+    assert ('switch them on in <a href="/settings">Settings</a>' in about) == (value == 0)
     if metric is None:
         assert "tlsight_email_alerts_enabled" not in text
     else:
         assert f"tlsight_email_alerts_enabled {metric}" in text
+
+
+# -- settings page (D52) ---------------------------------------------------------------------
+
+
+def _publish_settings(db, overrides, env=None):
+    from tlsight.common.config import load_worker_config
+    from tlsight.worker import settings
+
+    env = {"SMTP_HOST": "smtp.example.test", "SMTP_USER": "me@example.test", **(env or {})}
+    env |= {"SMTP_FROM": "m@example.test", "ALERT_TO": "a@example.test"}
+    config = settings.build(env, overrides)
+    description = settings.describe(env, load_worker_config(env), config, overrides)
+    with connect_rw(db) as conn:
+        store.record_settings(conn, settings.to_json(description), config.email_alerts)
+
+
+def test_settings_page_shows_values_sources_and_smtp(env):
+    client, db, _ = env
+    _publish_settings(
+        db,
+        {"CHECK_INTERVAL_SECONDS": "5400", "THEME": "dark", "CHECK_RETENTION_DAYS": "30"},
+        env={"CHECK_RETENTION_DAYS": "90"},
+    )
+
+    r = client.get("/settings")
+
+    assert r.status_code == 200
+    html = r.get_data(as_text=True)
+    assert re.search(r"<script(?![^>]*\bsrc=)", html) is None
+    assert " style=" not in html
+    assert '<html lang="en" data-theme="dark">' in html
+    # 5400 s are shown as 1.5 hours
+    assert re.search(r'id="set-CHECK_INTERVAL_SECONDS"[^>]*value="1.5"', html)
+    # Reset only where .env has the variable; otherwise it would fall back to nothing
+    assert 'data-key="CHECK_RETENTION_DAYS">Reset to .env</button>' in html
+    assert "In <code>.env</code>: 90." in html
+    assert 'data-key="CHECK_INTERVAL_SECONDS">Reset' not in html
+    assert 'data-key="THEME">Reset' not in html
+    assert 'class="source source-env">from .env</span>' in html
+    assert '<option value="dark" selected>dark</option>' in html
+    assert "<dt>Host</dt><dd>smtp.example.test</dd>" in html
+    assert "<dt>TLS</dt><dd>starttls</dd>" in html
+    assert '<dd id="emailState">on</dd>' in html
+    assert 'id="testEmailBtn"' in html
+    assert "password" not in html.lower().replace("secrets/smtp_password", "")  # path only
+
+
+def test_settings_page_before_worker_reports(env):
+    client, _, _ = env
+
+    html = client.get("/settings").get_data(as_text=True)
+
+    assert 'id="notReported"' in html
+    assert 'id="settingsForm"' not in html
+    assert '<html lang="en" data-theme="system">' in html
+
+
+def test_settings_page_shows_startup_error(env):
+    client, db, _ = env
+    with connect_rw(db) as conn:
+        store.record_settings(
+            conn,
+            json.dumps({"values": {}, "smtp": {}, "email_alerts": "on", "error": "SMTP_FROM: <x>"}),
+            True,
+        )
+
+    html = client.get("/settings").get_data(as_text=True)
+
+    assert 'id="settingsError"' in html
+    assert "SMTP_FROM: &lt;x&gt;" in html  # escaped
+
+
+def test_theme_is_on_every_page(env):
+    client, db, _ = env
+    _publish_settings(db, {"THEME": "light"})
+    add(db, "a.test")
+
+    for url in ("/", "/about", "/settings", "/endpoints/1"):
+        html = client.get(url).get_data(as_text=True)
+        assert '<html lang="en" data-theme="light">' in html, url
+    assert 'href="/settings" id="settingsLink"' in client.get("/").get_data(as_text=True)
+
+
+def test_settings_end_to_end(env, tmp_path):
+    """Page → request file → worker applies and publishes → page shows the new value."""
+    client, db, ipc_dir = env
+    from tlsight.common.config import load_worker_config
+
+    worker_env = {"DB_PATH": db, "IPC_DIR": str(ipc_dir)}
+    worker = Worker(load_worker_config(worker_env), env=worker_env)
+    processor = RequestProcessor(worker)
+
+    request_id = client.post(
+        "/api/settings", json={"values": {"CHECK_RETENTION_DAYS": "30"}}, headers=H
+    ).json["request_id"]
+    processor.process()
+
+    result = client.get(f"/api/requests/{request_id}").json
+    assert (result["status"], result["data"]) == ("ok", {"changed": ["CHECK_RETENTION_DAYS"]})
+    html = client.get("/settings").get_data(as_text=True)
+    assert re.search(r'id="set-CHECK_RETENTION_DAYS"[^>]*value="30"', html)
+    assert '<dd id="emailState">off: SMTP_HOST is not set in .env</dd>' in html
+
+
+def test_settings_page_has_logging_and_error_places(env):
+    client, db, _ = env
+    _publish_settings(db, {"LOG_LEVEL": "WARNING"})
+
+    html = client.get("/settings").get_data(as_text=True)
+
+    assert "<h2>Logging</h2>" in html
+    assert '<option value="WARNING" selected>WARNING</option>' in html
+    # errors show under each field and next to Save, not only in the banner at the top
+    assert 'id="err-SMTP_FROM"' in html
+    assert 'id="err-LOG_LEVEL"' in html
+    assert 'id="saveError"' in html
+    assert 'id="testEmailResult"' in html
+    assert re.search(r'id="set-ALERT_TO"[^>]*data-kind="emails"', html)
+
+
+def test_web_applies_the_published_log_level(env):
+    from tlsight.web.loglevel import CHECK_EVERY_SECONDS, LogLevelSync
+
+    _, db, _ = env
+    root = logging.getLogger()
+    before = root.level
+    now = [100.0]
+    sync = LogLevelSync(db, clock=lambda: now[0])
+    try:
+        root.setLevel(logging.INFO)
+        sync.maybe_apply()  # nothing published yet: the environment level stays
+        assert root.level == logging.INFO
+
+        _publish_settings(db, {"LOG_LEVEL": "DEBUG"})
+        sync.maybe_apply()  # checked a moment ago
+        assert root.level == logging.INFO
+        now[0] += CHECK_EVERY_SECONDS
+        sync.maybe_apply()
+        assert root.level == logging.DEBUG
+    finally:
+        root.setLevel(before)
+
+
+def test_log_level_sync_ignores_a_missing_database(tmp_path):
+    from tlsight.web.loglevel import LogLevelSync
+
+    root = logging.getLogger()
+    before = root.level
+    LogLevelSync(str(tmp_path / "missing.db")).maybe_apply()
+    assert root.level == before
+
+
+def test_index_has_selection_bulk_actions_and_no_subject_column(env):
+    client, _, _ = env
+
+    html = client.get("/").get_data(as_text=True)
+
+    for element in (
+        "selectAll",
+        "bulkBar",
+        "bulkCheck",
+        "bulkEnable",
+        "bulkDisable",
+        "bulkDelete",
+        "checkAllBtn",
+    ):
+        assert f'id="{element}"' in html
+    assert "<th>Subject</th>" not in html
+    assert "<th>Issuer</th>" in html
+
+
+def test_endpoints_api_has_a_short_issuer(env):
+    client, db, _ = env
+    endpoint_id = add(db, "a.test")
+    insert_check(db, endpoint_id, issuer="CN=R11,O=Let's Encrypt,C=US")
+
+    [ep] = client.get("/api/endpoints").json["endpoints"]
+
+    assert ep["issuer_short"] == "Let's Encrypt R11"
+    assert ep["issuer"] == "CN=R11,O=Let's Encrypt,C=US"
+
+
+def test_test_email_button_is_disabled_while_email_alerts_are_off(env):
+    client, db, _ = env
+    _publish_settings(db, {"EMAIL_ALERTS": "off"})
+
+    html = client.get("/settings").get_data(as_text=True)
+
+    assert '<button type="button" class="btn btn-outline" id="testEmailBtn" disabled>' in html
+    assert "Email alerts are off: switch them on and save first." in html
+
+    _publish_settings(db, {})
+    html = client.get("/settings").get_data(as_text=True)
+    assert 'id="testEmailBtn">Send test email' in html
+
+
+def test_index_counts_stay_in_the_selection_bar(env):
+    client, _, _ = env
+
+    html = client.get("/").get_data(as_text=True)
+
+    # the bar is always there: endpoints and selected count; actions appear with a selection
+    assert '<div class="bulk-bar" id="bulkBar">' in html
+    bar = html[html.index('id="bulkBar"') : html.index('id="bulkWorking"')]
+    assert 'id="statusText"' in bar
+    assert "Selected: 0" in bar
+    assert 'id="bulkCheck" hidden' in bar
+    assert '<div class="muted small header-stats" id="workerText"></div>' in html

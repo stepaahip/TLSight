@@ -9,6 +9,7 @@ from typing import Any
 
 from tlsight.common.clock import days_left, from_iso, utc_now
 from tlsight.common.masking import mask_secrets
+from tlsight.web import dn
 
 # Latest check per endpoint via the (endpoint_id, id DESC) index; alert state for the UI.
 _ENDPOINTS_SQL = """
@@ -64,6 +65,7 @@ def endpoints(conn: sqlite3.Connection, now: datetime) -> list[dict[str, Any]]:
                 "days_left": days_left(from_iso(not_after), now) if not_after else None,
                 "subject": r["subject"],
                 "issuer": r["issuer"],
+                "issuer_short": dn.short_name(r["issuer"]),
                 "trust_status": r["trust_status"],
                 "trust_reason": mask_secrets(r["trust_reason"]) if r["trust_reason"] else None,
                 "trust_custom_ca": bool(r["trust_custom_ca"]),
@@ -86,6 +88,21 @@ def worker_status(conn: sqlite3.Connection, now: datetime | None = None) -> dict
         int(((now or utc_now()) - from_iso(heartbeat)).total_seconds()) if heartbeat else None
     )
     return status
+
+
+_SETTINGS_SQL = "SELECT settings_json FROM worker_status WHERE id = 1"
+
+
+def settings(conn: sqlite3.Connection) -> dict[str, Any] | None:
+    """Effective settings published by the worker (roadmap D52); None until it reports."""
+    row = conn.execute(_SETTINGS_SQL).fetchone()
+    if row is None or row["settings_json"] is None:
+        return None
+    try:
+        data = json.loads(row["settings_json"])
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get("values"), dict) else None
 
 
 # -- endpoint page (Phase 5, D25) -----------------------------------------------------------

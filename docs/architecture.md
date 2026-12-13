@@ -120,7 +120,12 @@ Request:
 | `import_endpoints` | `rows`: 1–20 objects `{host, port, connect_ip?}` | `added` (ids), `exists` (count), `failed` (`[{index, error}]`) |
 | `set_endpoint_ca` | `endpoint_id`, `data_b64` (base64 of a PEM or DER file, ≤ 30000 chars) | `certificates` (count), `check_id`; `rejected` if the file is not a usable CA |
 | `clear_endpoint_ca` | `endpoint_id` | `check_id` |
-| `send_test_email` | none | ok / SMTP error text (no secrets) |
+| `send_test_email` | none | ok / SMTP error text (no secrets); `denied` while email alerts are off |
+| `set_settings` | `values`: object of Settings page keys (§10) → text (1–1024 printable characters) or `null` (remove the override) | `changed` (keys whose effective value changed); `rejected` with the validation errors, nothing saved |
+| `check_endpoints` | `endpoint_ids`: 1–100 unique ids (D53) | `endpoint_ids` (queued or already waiting), `queued` (count), `skipped` (disabled or unknown ids); the checks run in the background |
+| `check_all` | none | as `check_endpoints`, for every enabled endpoint |
+| `update_endpoints` | `endpoint_ids` (1–100), `enabled` (bool) | `updated`, `not_found` (ids) |
+| `delete_endpoints` | `endpoint_ids` (1–100) | `deleted`, `not_found` (ids); hard delete, cascades |
 
 Worker validation (everything else is rejected and logged):
 
@@ -130,6 +135,9 @@ Worker validation (everything else is rejected and logged):
 - `action` from the allow list; params checked per action: `endpoint_id` a positive `int`
   (not `bool`), `enabled` a real `bool`, `host`/`port`/`connect_ip` by the target policy (§6);
   `rows` a list of 1–20 objects with exactly the `add_endpoint` keys, each checked the same way;
+  `values` (`set_settings`) a non-empty object with keys from the allow list only (never
+  SMTP host, port, TLS, user, password file or paths), the values then parsed by the same
+  loader as the environment;
 - `created_at` not older than `REQUEST_TTL_SECONDS` (default 60) and not in the future;
 - at most `MAX_PENDING_REQUESTS` (default 20) files processed; extra files are deleted and logged.
 
@@ -157,7 +165,9 @@ valid id, so the UI does not wait for its timeout; `action` is then `null`). A n
 checked at once (`data.check_id`). Imported endpoints are not: the worker loop checks enabled
 endpoints without any check one per pass (each tick and between endpoints of a cycle), without
 sleeping while such endpoints remain, so request files are answered during a large import
-(D43). Import results list failed rows only, with reasons shortened to 100 characters. The test email goes only to `ALERT_TO`; the UI cannot name
+(D43). Checks asked for with `check_endpoints` / `check_all` (D53) go to an in-memory queue in
+the worker and run the same way, before the unchecked ones; an endpoint already waiting is not
+queued twice, one disabled or deleted meanwhile is skipped, and a restart drops the queue. Import results list failed rows only, with reasons shortened to 100 characters. The test email goes only to `ALERT_TO`; the UI cannot name
 a recipient. Result files are capped at 4 KiB too: long certificate fields are shortened and
 an ad hoc check returns at most 10 SAN names plus their count.
 
@@ -178,9 +188,15 @@ answers `202 {"request_id"}`; the UI polls `GET /api/requests/<id>` (`202 {"stat
 | `DELETE /api/endpoints/<id>` | `delete_endpoint` |
 | `POST /api/endpoints/<id>/check` | `check_endpoint` |
 | `POST /api/endpoints/import` `{rows: [{host, port?, connect_ip?}]}` | `import_endpoints`; the UI reads the CSV file and sends chunks of at most 20 rows (D43) |
+| `POST /api/endpoints/check` `{endpoint_ids}` | `check_endpoints` (selected rows, D53); the UI sends chunks of at most 100 ids |
+| `POST /api/endpoints/check-all` | `check_all` |
+| `POST /api/endpoints/enabled` `{endpoint_ids, enabled}` | `update_endpoints` |
+| `POST /api/endpoints/delete` `{endpoint_ids}` | `delete_endpoints` |
 | `GET /api/endpoints/export.csv` | all endpoints as `host;port;connect_ip` with a header line, `Content-Disposition: attachment` |
 | `POST /api/check` `{host, port?, connect_ip?}` | `adhoc_check` (API only, D41) |
-| `POST /api/test-email` | `send_test_email` (API only since D49; docs/operations.md) |
+| `POST /api/test-email` | `send_test_email` (the Settings page button, D52; docs/operations.md) |
+| `GET /settings` | Settings page (D52): values from `worker_status.settings_json` |
+| `POST /api/settings` `{values: {KEY: "value" \| null}}` | `set_settings` |
 | `GET /api/requests/<id>` | result polling |
 | `GET /endpoints/<id>` | endpoint page (Phase 5, D25): latest check, leaf details, both chains, history |
 | `GET /api/endpoints/<id>[?check=<check id>]` | the endpoint and its latest check (or one of its checks) with `details` and both chains |
@@ -286,7 +302,8 @@ the SQLite backup API to `/data/backups/` and keeps the last 5. Timestamps are U
 | `endpoint_cas` | custom CA per endpoint (D47, migration `003`): position 0–4, DER, fingerprint, subject, issuer, expiry; FK cascade |
 | `alert_state` | per endpoint: current state, last threshold alerted, certificate fingerprint, consecutive failures; FK cascade |
 | `alerts_sent` | log of sent/failed alerts; FK cascade |
-| `worker_status` | heartbeat, version, last cycle time (shown in UI and metrics) |
+| `worker_status` | heartbeat, version, last cycle time (shown in UI and metrics); `email_alerts` (004); `settings_json` (005): effective Settings page values with their source, written by the worker for web |
+| `ui_settings` | values saved on the Settings page (migration `005`, D52): key, value, time; a row overrides the environment variable of the same name |
 | `schema_migrations` | applied migrations |
 
 The visible row number in the UI is a presentation index only.
@@ -340,7 +357,19 @@ switching emails on later never sends what happened while they were off.
   `secrets:` entry would require the file even without email). Read by the worker only, when
   sending; its readability is checked at startup (`smtp_password_unusable`). It is not stored in the database, so `FERNET_KEY` is no longer needed.
   The legacy `settings` table (Fernet-encrypted password) does not exist in the new schema.
-- Other SMTP settings (host, port, TLS mode, user, from, recipients) from environment variables.
+- Other settings from environment variables, validated at startup (fail fast). SMTP host,
+  port, TLS mode and user stay there. There is no plain-text SMTP: `SMTP_TLS` is `starttls`
+  or `ssl`, and the server certificate is verified (D52).
+- Settings page (D52): `THEME`, `CHECK_INTERVAL_SECONDS`, `CHECK_RETENTION_DAYS`,
+  `EMAIL_ALERTS`, `SMTP_FROM`, `ALERT_TO`, `ALERT_THRESHOLDS_DAYS`, `LOG_LEVEL` may be
+  overridden in the UI.
+  Web only writes a `set_settings` request; the worker builds the configuration from its
+  environment plus the saved values with the startup loader (same validation), stores them in
+  `ui_settings`, applies them at once and publishes the effective values and their sources to
+  `worker_status.settings_json`. Web never sees the worker's environment; the theme and the log
+  level reach web the same way (web applies the published `LOG_LEVEL` on a request, at most
+  every 5 s). Saved values that no longer fit the environment at startup are ignored
+  with an ERROR (`settings_invalid`), and the page shows why.
 - Logs, API responses and request/result files never contain secrets. Values whose names look
   secret (`password`, `token`, `key`, `secret`, `auth`) and credentials in URLs are masked.
 - Less safe options are opt-in and logged as WARNING at startup (`ALLOWED_PRIVATE_NETWORKS`,
@@ -366,11 +395,12 @@ switching emails on later never sends what happened while they were off.
   writable, the component logs an ERROR to stdout and exits (fail fast, no silent stdout-only mode).
 - First log line: component, version, commit, build date.
 - Business events (one line each, `event=...`): `check_result`, `email_alerts` (on/off and why,
-  at start), `smtp_password_unusable`, `alert_queued`, `alert_skipped`, `alert_sent`,
+  at start and after a change), `smtp_password_unusable`, `setting_from_ui` (at start),
+  `checks_queued` (D53), `settings_changed` (key, old, new), `log_level_changed` (WARNING, worker and web), `settings_rejected`, `settings_invalid`, `alert_queued`, `alert_skipped`, `alert_sent`,
   `alert_send_failed` (WARNING, ERROR when given up), `endpoint_added` / `endpoint_updated` /
   `endpoint_deleted` / `endpoint_connect_ip_set` / `endpoint_ca_set` / `endpoint_ca_cleared` /
   `endpoints_imported`, `request_rejected` with the reason, `test_email_sent` /
-  `test_email_failed`, `start`, `worker_ready`, `stop`, `migration_applied`, `db_backup`,
+  `test_email_failed` / `test_email_refused`, `start`, `worker_ready`, `stop`, `migration_applied`, `db_backup`,
   `retention`, `cycle_start` / `cycle_finish`, `tick_failed`, `worker_already_running`.
 - `/metrics` is built by web from the database (text exposition, no extra dependency). Final
   series and example alert rules: [metrics.md](metrics.md).
