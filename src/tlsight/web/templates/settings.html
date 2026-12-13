@@ -68,8 +68,8 @@ Change or reset the values below.</div>
       </div>
       {% if section.title == "Email alerts" %}
       <h3>SMTP connection</h3>
-      <p class="muted small section-help">These parameters are set in <code>.env</code>; the
-        password with <code>docker compose run --rm smtp-password</code>.<br>
+      <p class="muted small section-help">These parameters are set in <code>.env</code>;<br>
+        the password with <code>docker compose run --rm smtp-password</code>.<br>
         A change needs <code>docker compose up -d</code> (<a href="{{ project_url }}/blob/main/docs/configuration.md#email-alerts-optional" target="_blank" rel="noopener">configuration ↗</a>).</p>
       {% if smtp.host %}
       <dl class="facts" id="smtpFacts">
@@ -81,7 +81,7 @@ Change or reset the values below.</div>
         <dt>State</dt><dd id="emailState">{{ email_state }}</dd>
       </dl>
       {% else %}
-      <p class="muted" id="smtpNotConfigured">Not configured: <code>SMTP_HOST</code> is not set in <code>.env</code>, so no email is sent.</p>
+      <p class="muted" id="smtpNotConfigured">Not configured: <code>SMTP_HOST</code> is not set.</p>
       {% endif %}
       <div class="file-actions">
         <button type="button" class="btn btn-outline" id="testEmailBtn"{% if not email_on %} disabled{% endif %}>Send test email</button>
