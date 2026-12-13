@@ -593,6 +593,14 @@ Backup and restore (MVP criterion 6, D49):
       (new worker dependency, needs approval) or DNS-over-HTTPS, which outbound requests the
       worker may make (each list is a third party that sees the domains), and whether results
       affect alerts or metrics.
+- [ ] Alert email templates on the Settings page (owner request 2026-12-13): edit the subject
+      and body of each alert kind (threshold, expired, check error, recovery) with
+      placeholders (host, port, days left, expiry date, issuer, error, link to the endpoint
+      page), a preview with sample data and a reset to the built-in text. To decide before the
+      work starts: plain text only or also HTML, the placeholder syntax (a fixed list rendered
+      by the worker with `str.format`-style substitution, no template engine and no code in
+      templates), size limits, whether the test email uses the templates, and how alerts
+      queued before a change are rendered (now: rendered when queued).
 
 ## MVP criteria
 
