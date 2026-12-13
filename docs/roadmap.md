@@ -565,9 +565,9 @@ Backup and restore (MVP criterion 6, D49):
       `test_index_counts_stay_in_the_selection_bar`,
       `test_test_email_button_is_disabled_while_email_alerts_are_off`,
       `test_test_email_is_refused_while_email_alerts_are_off`.
-- [ ] Owner's host: Settings page (save, reset, test email, theme, `.env` sources, log level,
+- [x] Owner's host: Settings page (save, reset, test email, theme, `.env` sources, log level,
       field errors) and the main page bulk actions (select, check, enable/disable, delete,
-      Check all, short issuer).
+      Check all, short issuer, selection bar). Confirmed by the owner 2026-12-13.
 - [ ] `v1.0.0-rc.1` (private): the pipeline end to end; pull on the owner's host.
 - [ ] Before each release tag: the owner rereads the documentation and READMEs.
 - [ ] Going public at a release candidate (`docs/releasing.md`), then a signed rc.
