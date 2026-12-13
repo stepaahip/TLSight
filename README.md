@@ -72,8 +72,6 @@ Container Registry; the source code is not needed. Download `docker-compose.yml`
 
 ```bash
 mv env.example .env && chmod 600 .env     # edit values; never commit .env
-# once: log directories for UID 10001 (docs/configuration.md)
-sudo install -d -o 10001 -g "$(id -g)" -m 2750 logs/web logs/worker
 docker compose config -q                  # check the configuration
 docker compose up -d
 docker compose ps                         # edge, web and worker should be healthy

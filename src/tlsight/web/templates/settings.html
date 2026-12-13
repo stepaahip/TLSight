@@ -60,6 +60,7 @@ Change or reset the values below.</div>
             <span class="source source-{{ row.source }}">{{ row.source_label }}</span>
             {% if row.resettable %}<button type="button" class="btn btn-outline btn-sm reset-btn" data-key="{{ f.key }}">Reset to .env</button>{% endif %}
           </div>
+          {% if f.key == "EMAIL_ALERTS" %}<div class="small email-now {{ 'email-on' if email_on else 'email-off' }}" id="emailNow">Email alerts are {{ email_state }}</div>{% endif %}
           <div class="field-error" id="err-{{ f.key }}" role="alert" hidden></div>
           <div class="muted small">{{ f.help }}{% if row.resettable %} In <code>.env</code>: {{ row.env_value }}.{% endif %}</div>
         </div>
@@ -67,19 +68,24 @@ Change or reset the values below.</div>
       </div>
       {% if section.title == "Email alerts" %}
       <h3>SMTP connection</h3>
-      <p class="muted small section-help">These parameters are set in <code>.env</code> and
-        <code>secrets/smtp_password</code>.<br>
+      <p class="muted small section-help">These parameters are set in <code>.env</code>;<br>
+        the password with <code>docker compose run --rm smtp-password</code>.<br>
         A change needs <code>docker compose up -d</code> (<a href="{{ project_url }}/blob/main/docs/configuration.md#email-alerts-optional" target="_blank" rel="noopener">configuration ↗</a>).</p>
+      {% if smtp.host %}
       <dl class="facts" id="smtpFacts">
-        <dt>Host</dt><dd>{{ smtp.host or "not set" }}</dd>
+        <dt>Host</dt><dd>{{ smtp.host }}</dd>
         <dt>Port</dt><dd>{{ smtp.port }}</dd>
         <dt>TLS</dt><dd>{{ smtp.tls }}</dd>
         <dt>User</dt><dd>{{ smtp.user or "none (no login)" }}</dd>
+        {% if smtp.user %}<dt>Password</dt><dd id="smtpPassword">{{ "set" if smtp.password_set else "not set" }}</dd>{% endif %}
         <dt>State</dt><dd id="emailState">{{ email_state }}</dd>
       </dl>
+      {% else %}
+      <p class="muted" id="smtpNotConfigured">Not configured: <code>SMTP_HOST</code> is not set.</p>
+      {% endif %}
       <div class="file-actions">
         <button type="button" class="btn btn-outline" id="testEmailBtn"{% if not email_on %} disabled{% endif %}>Send test email</button>
-        <span class="muted small">{% if email_on %}Uses the saved settings: save changes first.{% else %}Email alerts are off: switch them on and save first.{% endif %}</span>
+        <span class="muted small">{% if email_on %}Uses the saved settings: save changes first.{% else %}Not available: email alerts are {{ email_state }}.{% endif %}</span>
         <span id="testEmailResult" role="status"></span>
       </div>
       {% endif %}

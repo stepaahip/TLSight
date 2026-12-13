@@ -244,7 +244,7 @@ def test_main_starts_and_stops(monkeypatch, tmp_path):
     assert (tmp_path / "ipc" / "requests").is_dir()
     log_text = (tmp_path / "logs" / "worker.log").read_text()
     assert "event=worker_ready schema_version=5" in log_text
-    assert "event=email_alerts state=off reason=SMTP_HOST_not_set" in log_text
+    assert "event=email_alerts state=off reason=EMAIL_ALERTS=off" in log_text  # opt-in
     assert "event=stop component=worker" in log_text
 
 
@@ -367,6 +367,7 @@ def test_unusable_smtp_password_file_is_reported_at_startup(monkeypatch, tmp_pat
         "SMTP_USER": "me@example.test",
         "SMTP_FROM": "me@example.test",
         "ALERT_TO": "you@example.test",
+        "EMAIL_ALERTS": "on",
         "SMTP_PASSWORD_FILE": str(tmp_path / "missing" / "smtp_password"),
     }.items():
         monkeypatch.setenv(name, value)
@@ -377,6 +378,7 @@ def test_unusable_smtp_password_file_is_reported_at_startup(monkeypatch, tmp_pat
     finally:
         _close_log_handlers()
     log_text = (tmp_path / "logs" / "worker.log").read_text()
-    assert "event=email_alerts state=on" in log_text
+    # without a password email stays off, and the log says why (roadmap D55)
+    assert "event=email_alerts state=off reason=SMTP_password_not_set" in log_text
     assert "WARNING tlsight.worker event=smtp_password_unusable" in log_text
     assert "No such file or directory" in log_text

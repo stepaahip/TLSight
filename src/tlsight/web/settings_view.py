@@ -44,9 +44,10 @@ FIELDS = {
     ),
     "EMAIL_ALERTS": Field(
         "EMAIL_ALERTS",
-        "Email alerts",
+        "Email alerts switch",
         "select",
-        "Off: alerts are not sent (the alert state still advances).",
+        "Off by default. On sends alert emails, but only when SMTP is set up below; off pauses"
+        " them (the alert state still advances).",
         ("on", "off"),
     ),
     "SMTP_FROM": Field("SMTP_FROM", "Sender", "email", "The From address of alert emails."),
@@ -81,6 +82,8 @@ EMAIL_STATES = {
     "off reason=SMTP_HOST_not_set": "off: SMTP_HOST is not set in .env",
     "off reason=SMTP_FROM_not_set": "off: set the sender above",
     "off reason=ALERT_TO_not_set": "off: set the recipients above",
+    "off reason=SMTP_password_not_set": "off: SMTP_USER is set but the password is not"
+    " (docker compose run --rm smtp-password)",
 }
 
 

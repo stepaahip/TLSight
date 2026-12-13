@@ -141,11 +141,16 @@ def test_email_alerts_switch():
     }
 
     off_by_default = load_worker_config({})
-    on = load_worker_config(smtp)
+    smtp_without_switch = load_worker_config(smtp)
+    on = load_worker_config(smtp | {"EMAIL_ALERTS": "on"})
     paused = load_worker_config(smtp | {"EMAIL_ALERTS": "off"})
 
     assert not off_by_default.email_alerts
-    assert off_by_default.email_alerts_state() == "off reason=SMTP_HOST_not_set"
+    assert off_by_default.email_alerts_state() == "off reason=EMAIL_ALERTS=off"
+    assert load_worker_config({"EMAIL_ALERTS": "on"}).email_alerts_state() == (
+        "off reason=SMTP_HOST_not_set"
+    )
+    assert not smtp_without_switch.email_alerts  # opt-in: off until switched on
     assert not any("SMTP" in w for w in off_by_default.startup_warnings())  # off is a choice
     assert on.email_alerts
     assert on.email_alerts_state() == "on"
@@ -156,13 +161,45 @@ def test_email_alerts_switch():
         load_worker_config(smtp | {"EMAIL_ALERTS": "yes"})
 
 
+def test_login_without_a_password_keeps_email_off(tmp_path):
+    """SMTP_USER needs the password file (roadmap D55); without it email is off, not on and
+    failing at the first alert."""
+    env = {
+        "SMTP_HOST": "smtp.example.com",
+        "SMTP_FROM": "a@example.com",
+        "ALERT_TO": "b@example.com",
+        "SMTP_USER": "a@example.com",
+        "SMTP_PASSWORD_FILE": str(tmp_path / "smtp_password"),
+        "EMAIL_ALERTS": "on",
+    }
+
+    missing = load_worker_config(env)
+    (tmp_path / "smtp_password").write_text("  \n")
+    empty = load_worker_config(env)
+    (tmp_path / "smtp_password").write_text("pw\n")
+    present = load_worker_config(env)
+    without_login = load_worker_config({k: v for k, v in env.items() if k != "SMTP_USER"})
+
+    for config in (missing, empty):
+        assert not config.email_alerts
+        assert config.email_alerts_state() == "off reason=SMTP_password_not_set"
+    assert present.email_alerts
+    assert present.smtp.password_set
+    assert without_login.email_alerts  # no login, no password needed
+
+
 @pytest.mark.parametrize(
     ("missing", "state"),
     [("SMTP_FROM", "off reason=SMTP_FROM_not_set"), ("ALERT_TO", "off reason=ALERT_TO_not_set")],
 )
 def test_smtp_host_without_sender_or_recipients_starts_with_email_off(missing, state):
     """They may be set on the Settings page (D52): a WARNING, not a startup error."""
-    env = {"SMTP_HOST": "smtp.example.com", "SMTP_FROM": "a@example.com", "ALERT_TO": "b@x.com"}
+    env = {
+        "SMTP_HOST": "smtp.example.com",
+        "SMTP_FROM": "a@example.com",
+        "ALERT_TO": "b@x.com",
+        "EMAIL_ALERTS": "on",
+    }
     del env[missing]
 
     config = load_worker_config(env)

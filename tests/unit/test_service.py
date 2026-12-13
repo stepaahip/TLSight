@@ -78,7 +78,11 @@ def add(db, host, enabled=True):
 
 @pytest.fixture
 def worker(db):
-    w = Worker(WorkerConfig(db_path=db, smtp=SMTP), check=FakeChecker(), send=FakeSender())
+    w = Worker(
+        WorkerConfig(db_path=db, smtp=SMTP, email_alerts_switch=True),
+        check=FakeChecker(),
+        send=FakeSender(),
+    )
     with connect_rw(db) as conn:
         store.record_start(conn, "2026-12-09T00:00:00Z", "0.2.0-dev", None)
     return w

@@ -11,7 +11,7 @@ from __future__ import annotations
 import ipaddress
 import os
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 from typing import Literal
 
@@ -155,6 +155,15 @@ def _docker_subnet(text: str) -> Network:
         raise ValueError(f"not a network in CIDR form: {text!r} ({exc})") from None
 
 
+def _has_password(path: str) -> bool:
+    """The password file is readable and not empty (the worker's own view; never logged)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return bool(f.read(4096).strip())
+    except OSError, UnicodeDecodeError:
+        return False
+
+
 def _email(text: str) -> str:
     local, at, domain = text.partition("@")
     if not at or not local or "." not in domain or any(c.isspace() for c in text):
@@ -180,6 +189,9 @@ class SmtpConfig:
     mail_from: str | None = None
     alert_to: tuple[str, ...] = ()
     timeout_seconds: int = 15
+    # With SMTP_USER: the password file has a password (checked by the worker's loader; the
+    # tool `docker compose run --rm smtp-password` sets it, roadmap D55).
+    password_set: bool = True
 
     @property
     def enabled(self) -> bool:
@@ -215,13 +227,13 @@ class WorkerConfig:
     alert_thresholds_days: tuple[int, ...] = DEFAULT_ALERT_THRESHOLDS_DAYS
     alert_error_after_failures: int = 3
     smtp: SmtpConfig = field(default_factory=SmtpConfig)
-    email_alerts_switch: bool = True  # EMAIL_ALERTS=on|off: pause emails, keep the SMTP setup
+    email_alerts_switch: bool = False  # EMAIL_ALERTS=on|off (default off): opt-in, keeps SMTP
     theme: str = "system"  # UI colour theme; the worker publishes it for web (roadmap D52)
 
     @property
     def email_alerts(self) -> bool:
-        """Alert emails are sent: switched on and SMTP configured."""
-        return self.email_alerts_switch and self.smtp.enabled
+        """Alert emails are sent: switched on, SMTP configured and, with a login, a password."""
+        return self.email_alerts_state() == "on"
 
     def email_alerts_state(self) -> str:
         """Why alert emails are on or off, for the startup log."""
@@ -233,6 +245,8 @@ class WorkerConfig:
             return "off reason=SMTP_FROM_not_set"
         if not self.smtp.alert_to:
             return "off reason=ALERT_TO_not_set"
+        if self.smtp.user and not self.smtp.password_set:
+            return "off reason=SMTP_password_not_set"
         return "on"
 
     def startup_warnings(self) -> list[str]:
@@ -326,6 +340,8 @@ def load_worker_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
         alert_to=e.csv("ALERT_TO", (), _email),
         timeout_seconds=e.int("SMTP_TIMEOUT_SECONDS", 15, minimum=1, maximum=120),
     )
+    if smtp.user:
+        smtp = replace(smtp, password_set=_has_password(smtp.password_file))
 
     thresholds = e.csv("ALERT_THRESHOLDS_DAYS", DEFAULT_ALERT_THRESHOLDS_DAYS, _threshold)
     if not thresholds:
@@ -368,7 +384,7 @@ def load_worker_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
         alert_thresholds_days=tuple(sorted(set(thresholds), reverse=True)),
         alert_error_after_failures=e.int("ALERT_ERROR_AFTER_FAILURES", 3, minimum=1, maximum=100),
         smtp=smtp,
-        email_alerts_switch=e.choice("EMAIL_ALERTS", "on", ("on", "off")) == "on",
+        email_alerts_switch=e.choice("EMAIL_ALERTS", "off", ("on", "off")) == "on",
         theme=e.choice("THEME", "system", THEMES),
     )
     _raise_if_errors(e)

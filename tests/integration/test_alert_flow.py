@@ -63,7 +63,7 @@ class Env:
         self.smtp_tls = trusted_starttls(tmp_path, monkeypatch)
 
     def worker(self, smtp_port):
-        config = WorkerConfig(db_path=self.db, smtp=smtp(smtp_port))
+        config = WorkerConfig(db_path=self.db, smtp=smtp(smtp_port), email_alerts_switch=True)
         return Worker(config, check=functools.partial(run_check, resolver=resolver))
 
     def serve(self, not_after, serial):

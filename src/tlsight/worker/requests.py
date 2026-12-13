@@ -518,7 +518,8 @@ class RequestProcessor:
             log.info("event=settings_changed key=%s old=%r new=%r source=%s", key, old, new, source)
         if "EMAIL_ALERTS" in changed or "SMTP_FROM" in changed or "ALERT_TO" in changed:
             log.info("event=email_alerts state=%s", config.email_alerts_state())
-            if config.email_alerts and (problem := mailer.password_problem(config.smtp)):
+            if config.email_alerts_state() == "off reason=SMTP_password_not_set":
+                problem = mailer.password_problem(config.smtp)
                 log.warning("event=smtp_password_unusable error=%r", problem)
         if "LOG_LEVEL" in changed:
             set_log_level(config.log.level, log, "settings")

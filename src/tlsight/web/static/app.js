@@ -25,6 +25,16 @@ let sortDir = localStorage.getItem("sortDir") === "desc" ? -1 : 1;
 
 // -- API -------------------------------------------------------------------------------
 
+// Two lines: the last cycle, then the next one (or that one is running now).
+function cycleText(w) {
+  if (!w) return "";
+  const lines = [];
+  if (w.last_cycle_finished_at) lines.push(`Last cycle (UTC): ${fmtTs(w.last_cycle_finished_at)}`);
+  if (w.last_cycle_started_at && !w.last_cycle_finished_at) lines.push("Cycle running now");
+  else if (w.next_cycle_at) lines.push(`Next cycle (UTC): ${fmtTs(w.next_cycle_at)}`);
+  return lines.join("\n");
+}
+
 async function loadEndpoints() {
   try {
     const r = await fetch("/api/endpoints", { cache: "no-store" });
@@ -38,8 +48,9 @@ async function loadEndpoints() {
     reportRechecked();
     const w = data.worker;
     showWorkerHealth(w);
-    $("workerText").textContent = w && w.last_cycle_finished_at
-      ? `Last cycle (UTC): ${fmtTs(w.last_cycle_finished_at)}` : "";
+    // A cycle over no endpoints is not worth a time: say there are no checks yet.
+    const checked = allEndpoints.some((ep) => ep.last_checked_at);
+    $("workerText").textContent = !checked ? "No checks yet" : cycleText(w);
     render();
   } catch (e) {
     $("statusText").textContent = "cannot reach the server";
@@ -205,7 +216,11 @@ function render() {
   const items = visibleEndpoints();
   const ids = new Set(allEndpoints.map((ep) => ep.id));
   for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);  // deleted meanwhile
-  $("tbody").replaceChildren(...items.map(renderRow));
+  const columns = document.querySelectorAll("thead th").length;
+  $("tbody").replaceChildren(...(allEndpoints.length
+    ? items.map(renderRow)
+    : [el("tr", {}, el("td", { colspan: String(columns), class: "table-empty" },
+      "No endpoints yet: add one above or import a CSV file"))]));
   updateSelection(items);
   $("emptyText").hidden = items.length > 0 || allEndpoints.length === 0;
   const total = allEndpoints.length;

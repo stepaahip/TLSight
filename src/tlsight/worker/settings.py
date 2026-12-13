@@ -104,7 +104,13 @@ def describe(
     smtp = config.smtp
     return {
         "values": items,
-        "smtp": {"host": smtp.host, "port": smtp.port, "tls": smtp.tls, "user": smtp.user},
+        "smtp": {
+            "host": smtp.host,
+            "port": smtp.port,
+            "tls": smtp.tls,
+            "user": smtp.user,
+            "password_set": smtp.password_set,  # whether, never the password
+        },
         "email_alerts": config.email_alerts_state(),
         "error": error,
     }

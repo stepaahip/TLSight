@@ -39,20 +39,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answers `denied`).
 - Main page: the row button "Run" is now "Check", like the bulk action; the endpoint count
   moved from the header to the selection bar (the header keeps the last cycle time).
+- Email alerts are off while `SMTP_USER` is set but no password is stored (was: on, failing at
+  the first alert). The Settings page calls the on/off field "Email alerts switch", shows the
+  resulting state next to it and the reason next to the test email button, says "Not
+  configured" without `SMTP_HOST` and shows whether the password is set (never the password).
+- No host preparation and no sudo: logs and the SMTP password are in named volumes, and
+  `docker compose run --rm smtp-password` stores the password (asked twice, not echoed).
+- Main page header: "Next cycle (UTC)" under "Last cycle (UTC)", or "Cycle running now";
+  `/api/endpoints` returns `worker.next_cycle_at`.
+- Main page without endpoints: the table says so ("No endpoints yet: add one above or import a
+  CSV file") and the header shows "No checks yet" instead of the time of an empty cycle.
 - Main page: the Subject column is gone (it repeated the host; still on the endpoint page and
   in the search); Issuer shows a short name such as "Let's Encrypt R11", the full DN in the
   tooltip.
 - Email alerts are optional: without SMTP settings nothing else is needed, alerts are not
   queued (INFO `event=alert_skipped`, was: an ERROR and a `failed` alert each time), and
   switching emails on later does not send what happened meanwhile.
+- `EMAIL_ALERTS` defaults to `off` (was `on`): alert emails are opt-in, so a fresh install
+  never shows "on" without a mail setup.
 - Upgrade notes:
+  - if you send alert emails and `EMAIL_ALERTS` is not set in `.env` or on the Settings
+    page, switch it on there (or set `EMAIL_ALERTS=on` in `.env`);
   - `docker-compose.yml` now pulls the released images; to keep building from a checkout put
     `COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml` into `.env`;
-  - the worker mounts the directory `secrets/` instead of a Compose secret, so it must be
-    readable by UID 10001: `sudo chown 10001:"$(id -g)" secrets && sudo chmod 2750 secrets`
-    (only if you use an SMTP password).
+  - the SMTP password moves from the host file `secrets/smtp_password` (a Compose secret
+    before) to the named volume `smtp-secret`: store it once with
+    `docker compose run --rm -T smtp-password < secrets/smtp_password` (or type it:
+    `docker compose run --rm smtp-password`), then `docker compose up -d` and delete
+    `secrets/` (`sudo rm -rf secrets`). Only if you use an SMTP password.
   - database migration `005` (Settings page) runs at the first start, after an automatic
     backup.
+  - log files are in the named volumes `logs-web` and `logs-worker` instead of `./logs/web`
+    and `./logs/worker`: no `sudo install` step any more. Old files are not moved; the host
+    directory `logs/` can be deleted (`sudo rm -rf logs`). Read logs with
+    `docker compose logs` or `docker compose exec worker tail -f /logs/worker.log`.
 - `SMTP_TLS=none` is no longer accepted: alerts and the SMTP password always travel over TLS
   (`starttls` or `ssl`), and a server that does not offer STARTTLS is refused.
 - `SMTP_HOST` without `SMTP_FROM` or `ALERT_TO` no longer stops the worker: email alerts stay

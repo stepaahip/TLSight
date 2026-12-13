@@ -23,6 +23,7 @@ SMTP_ENV = {
     "SMTP_HOST": "smtp.example.test",
     "SMTP_FROM": "monitor@example.test",
     "ALERT_TO": "ops@example.test",
+    "EMAIL_ALERTS": "on",
 }
 
 
@@ -107,9 +108,15 @@ def test_describe_sources_and_reset_values():
         "env_value": "43200",
         "env_source": "default",
     }
-    assert d["smtp"] == {"host": "smtp.example.test", "port": 587, "tls": "starttls", "user": None}
+    assert d["smtp"] == {
+        "host": "smtp.example.test",
+        "port": 587,
+        "tls": "starttls",
+        "user": None,
+        "password_set": True,
+    }
     assert d["email_alerts"] == "on"
-    assert "password" not in json.dumps(d).lower()
+    assert "password" not in json.dumps(d).lower().replace('"password_set"', "")  # flag only
 
 
 # -- set_settings request -----------------------------------------------------------------------
@@ -185,7 +192,12 @@ def test_removing_recipients_turns_email_off_with_a_reason(tmp_path):
     migrate(db)
     with connect_rw(db) as conn:
         store.record_start(conn, "2026-12-11T00:00:00Z", "1.0.0-dev", None)
-    env = {"DB_PATH": db, "IPC_DIR": str(tmp_path / "ipc"), "SMTP_HOST": "smtp.example.test"}
+    env = {
+        "DB_PATH": db,
+        "IPC_DIR": str(tmp_path / "ipc"),
+        "SMTP_HOST": "smtp.example.test",
+        "EMAIL_ALERTS": "on",
+    }
     overrides = {"SMTP_FROM": "m@example.test", "ALERT_TO": "a@example.test"}
     with connect_rw(db) as conn:
         settings.save(conn, overrides, "2026-12-11T00:00:00Z")
