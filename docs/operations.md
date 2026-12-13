@@ -49,6 +49,11 @@ docker compose cp worker:/logs/worker.log .               # a copy on the host
 
 The volumes are removed only with `docker compose down -v` (which also deletes the database).
 
+The Compose project name is fixed (`name: tlsight`), so every directory with this
+`docker-compose.yml` uses the same volumes `tlsight_data`, `tlsight_logs-*`, ... and the same
+database. A second, independent instance on the same host needs its own project name, port and
+subnets, e.g. `docker compose -p tlsight-test --env-file test.env up -d`.
+
 ## Backup
 
 The database lives in the `data` volume. The worker copies it with the SQLite backup API (safe

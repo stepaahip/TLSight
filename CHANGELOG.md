@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answers `denied`).
 - Main page: the row button "Run" is now "Check", like the bulk action; the endpoint count
   moved from the header to the selection bar (the header keeps the last cycle time).
+- Main page without endpoints: the table says so ("No endpoints yet: add one above or import a
+  CSV file") and the header shows "No checks yet" instead of the time of an empty cycle.
 - Main page: the Subject column is gone (it repeated the host; still on the endpoint page and
   in the search); Issuer shows a short name such as "Let's Encrypt R11", the full DN in the
   tooltip.

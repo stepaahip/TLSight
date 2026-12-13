@@ -98,6 +98,8 @@ a.btn { text-decoration: none; }
             margin-bottom: .5rem; border: 1px solid var(--info-border); border-radius: var(--radius);
             background: var(--info-bg); color: var(--info-text); }
 .select-col { width: 1.5rem; }
+.table td.table-empty { padding: 2.5rem 1rem; text-align: center; color: var(--muted);
+                        text-transform: uppercase; letter-spacing: .05em; font-weight: 500; }
 .table input[type="checkbox"] { width: 1rem; height: 1rem; margin: 0; vertical-align: middle;
                                 cursor: pointer; }
 

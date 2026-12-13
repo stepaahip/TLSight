@@ -38,8 +38,10 @@ async function loadEndpoints() {
     reportRechecked();
     const w = data.worker;
     showWorkerHealth(w);
-    $("workerText").textContent = w && w.last_cycle_finished_at
-      ? `Last cycle (UTC): ${fmtTs(w.last_cycle_finished_at)}` : "";
+    // A cycle over no endpoints is not worth a time: say there are no checks yet.
+    const checked = allEndpoints.some((ep) => ep.last_checked_at);
+    $("workerText").textContent = !checked ? "No checks yet"
+      : (w && w.last_cycle_finished_at ? `Last cycle (UTC): ${fmtTs(w.last_cycle_finished_at)}` : "");
     render();
   } catch (e) {
     $("statusText").textContent = "cannot reach the server";
@@ -205,7 +207,11 @@ function render() {
   const items = visibleEndpoints();
   const ids = new Set(allEndpoints.map((ep) => ep.id));
   for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);  // deleted meanwhile
-  $("tbody").replaceChildren(...items.map(renderRow));
+  const columns = document.querySelectorAll("thead th").length;
+  $("tbody").replaceChildren(...(allEndpoints.length
+    ? items.map(renderRow)
+    : [el("tr", {}, el("td", { colspan: String(columns), class: "table-empty" },
+      "No endpoints yet: add one above or import a CSV file"))]));
   updateSelection(items);
   $("emptyText").hidden = items.length > 0 || allEndpoints.length === 0;
   const total = allEndpoints.length;
