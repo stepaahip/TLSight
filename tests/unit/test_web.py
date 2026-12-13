@@ -643,7 +643,7 @@ def _publish_settings(db, overrides, env=None):
     from tlsight.worker import settings
 
     env = {"SMTP_HOST": "smtp.example.test", **(env or {})}
-    env |= {"SMTP_FROM": "m@example.test", "ALERT_TO": "a@example.test"}
+    env |= {"SMTP_FROM": "m@example.test", "ALERT_TO": "a@example.test", "EMAIL_ALERTS": "on"}
     config = settings.build(env, overrides)
     description = settings.describe(env, load_worker_config(env), config, overrides)
     with connect_rw(db) as conn:
@@ -737,7 +737,7 @@ def test_settings_end_to_end(env, tmp_path):
     assert (result["status"], result["data"]) == ("ok", {"changed": ["CHECK_RETENTION_DAYS"]})
     html = client.get("/settings").get_data(as_text=True)
     assert re.search(r'id="set-CHECK_RETENTION_DAYS"[^>]*value="30"', html)
-    assert 'id="emailNow">Email alerts are off: SMTP_HOST is not set in .env</div>' in html
+    assert 'id="emailNow">Email alerts are off: switched off above</div>' in html
     assert 'id="smtpNotConfigured"' in html
     assert 'id="smtpFacts"' not in html
 

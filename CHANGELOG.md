@@ -53,7 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Email alerts are optional: without SMTP settings nothing else is needed, alerts are not
   queued (INFO `event=alert_skipped`, was: an ERROR and a `failed` alert each time), and
   switching emails on later does not send what happened meanwhile.
+- `EMAIL_ALERTS` defaults to `off` (was `on`): alert emails are opt-in, so a fresh install
+  never shows "on" without a mail setup.
 - Upgrade notes:
+  - if you send alert emails and `EMAIL_ALERTS` is not set in `.env` or on the Settings
+    page, switch it on there (or set `EMAIL_ALERTS=on` in `.env`);
   - `docker-compose.yml` now pulls the released images; to keep building from a checkout put
     `COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml` into `.env`;
   - the SMTP password moves from the host file `secrets/smtp_password` (a Compose secret

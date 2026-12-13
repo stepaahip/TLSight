@@ -141,11 +141,16 @@ def test_email_alerts_switch():
     }
 
     off_by_default = load_worker_config({})
-    on = load_worker_config(smtp)
+    smtp_without_switch = load_worker_config(smtp)
+    on = load_worker_config(smtp | {"EMAIL_ALERTS": "on"})
     paused = load_worker_config(smtp | {"EMAIL_ALERTS": "off"})
 
     assert not off_by_default.email_alerts
-    assert off_by_default.email_alerts_state() == "off reason=SMTP_HOST_not_set"
+    assert off_by_default.email_alerts_state() == "off reason=EMAIL_ALERTS=off"
+    assert load_worker_config({"EMAIL_ALERTS": "on"}).email_alerts_state() == (
+        "off reason=SMTP_HOST_not_set"
+    )
+    assert not smtp_without_switch.email_alerts  # opt-in: off until switched on
     assert not any("SMTP" in w for w in off_by_default.startup_warnings())  # off is a choice
     assert on.email_alerts
     assert on.email_alerts_state() == "on"
@@ -165,6 +170,7 @@ def test_login_without_a_password_keeps_email_off(tmp_path):
         "ALERT_TO": "b@example.com",
         "SMTP_USER": "a@example.com",
         "SMTP_PASSWORD_FILE": str(tmp_path / "smtp_password"),
+        "EMAIL_ALERTS": "on",
     }
 
     missing = load_worker_config(env)
@@ -188,7 +194,12 @@ def test_login_without_a_password_keeps_email_off(tmp_path):
 )
 def test_smtp_host_without_sender_or_recipients_starts_with_email_off(missing, state):
     """They may be set on the Settings page (D52): a WARNING, not a startup error."""
-    env = {"SMTP_HOST": "smtp.example.com", "SMTP_FROM": "a@example.com", "ALERT_TO": "b@x.com"}
+    env = {
+        "SMTP_HOST": "smtp.example.com",
+        "SMTP_FROM": "a@example.com",
+        "ALERT_TO": "b@x.com",
+        "EMAIL_ALERTS": "on",
+    }
     del env[missing]
 
     config = load_worker_config(env)

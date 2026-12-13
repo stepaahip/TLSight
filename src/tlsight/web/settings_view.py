@@ -46,8 +46,8 @@ FIELDS = {
         "EMAIL_ALERTS",
         "Email alerts switch",
         "select",
-        "Off pauses alert emails (the alert state still advances). On sends them only when"
-        " SMTP is set up below.",
+        "Off by default. On sends alert emails, but only when SMTP is set up below; off pauses"
+        " them (the alert state still advances).",
         ("on", "off"),
     ),
     "SMTP_FROM": Field("SMTP_FROM", "Sender", "email", "The From address of alert emails."),

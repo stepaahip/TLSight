@@ -23,6 +23,7 @@ SMTP_ENV = {
     "SMTP_HOST": "smtp.example.test",
     "SMTP_FROM": "monitor@example.test",
     "ALERT_TO": "ops@example.test",
+    "EMAIL_ALERTS": "on",
 }
 
 
@@ -191,7 +192,12 @@ def test_removing_recipients_turns_email_off_with_a_reason(tmp_path):
     migrate(db)
     with connect_rw(db) as conn:
         store.record_start(conn, "2026-12-11T00:00:00Z", "1.0.0-dev", None)
-    env = {"DB_PATH": db, "IPC_DIR": str(tmp_path / "ipc"), "SMTP_HOST": "smtp.example.test"}
+    env = {
+        "DB_PATH": db,
+        "IPC_DIR": str(tmp_path / "ipc"),
+        "SMTP_HOST": "smtp.example.test",
+        "EMAIL_ALERTS": "on",
+    }
     overrides = {"SMTP_FROM": "m@example.test", "ALERT_TO": "a@example.test"}
     with connect_rw(db) as conn:
         settings.save(conn, overrides, "2026-12-11T00:00:00Z")

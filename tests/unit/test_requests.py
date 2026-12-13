@@ -24,7 +24,9 @@ RID = "0f8fad5b-d9cb-469f-a165-70867728950e"
 def setup(tmp_path):
     db = str(tmp_path / "app.db")
     migrate(db)
-    config = WorkerConfig(db_path=db, ipc_dir=str(tmp_path / "ipc"), smtp=SMTP)
+    config = WorkerConfig(
+        db_path=db, ipc_dir=str(tmp_path / "ipc"), smtp=SMTP, email_alerts_switch=True
+    )
     worker = Worker(config, check=FakeChecker(), send=FakeSender())
     return RequestProcessor(worker), db, tmp_path / "ipc"
 

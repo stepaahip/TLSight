@@ -227,7 +227,7 @@ class WorkerConfig:
     alert_thresholds_days: tuple[int, ...] = DEFAULT_ALERT_THRESHOLDS_DAYS
     alert_error_after_failures: int = 3
     smtp: SmtpConfig = field(default_factory=SmtpConfig)
-    email_alerts_switch: bool = True  # EMAIL_ALERTS=on|off: pause emails, keep the SMTP setup
+    email_alerts_switch: bool = False  # EMAIL_ALERTS=on|off (default off): opt-in, keeps SMTP
     theme: str = "system"  # UI colour theme; the worker publishes it for web (roadmap D52)
 
     @property
@@ -384,7 +384,7 @@ def load_worker_config(env: Mapping[str, str] | None = None) -> WorkerConfig:
         alert_thresholds_days=tuple(sorted(set(thresholds), reverse=True)),
         alert_error_after_failures=e.int("ALERT_ERROR_AFTER_FAILURES", 3, minimum=1, maximum=100),
         smtp=smtp,
-        email_alerts_switch=e.choice("EMAIL_ALERTS", "on", ("on", "off")) == "on",
+        email_alerts_switch=e.choice("EMAIL_ALERTS", "off", ("on", "off")) == "on",
         theme=e.choice("THEME", "system", THEMES),
     )
     _raise_if_errors(e)
