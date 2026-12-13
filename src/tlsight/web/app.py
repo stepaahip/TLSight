@@ -203,6 +203,7 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
             sections=settings_view.sections(data) if data else None,
             smtp=(data or {}).get("smtp") or {},
             email_state=settings_view.email_state((data or {}).get("email_alerts")),
+            email_on=(data or {}).get("email_alerts") == "on",
             error=(data or {}).get("error"),
         )
 

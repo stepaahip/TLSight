@@ -163,8 +163,8 @@ function renderRow(ep, index) {
   const actions = el("div", { class: "actions" },
     el("button", {
       type: "button", class: "btn btn-sm btn-outline", disabled: busy || !ep.enabled,
-      title: ep.enabled ? null : "endpoint is disabled", onclick: () => runCheck(ep),
-    }, "Run"),
+      title: ep.enabled ? "check now" : "endpoint is disabled", onclick: () => runCheck(ep),
+    }, "Check"),
     el("button", { type: "button", class: "btn btn-sm btn-danger", disabled: busy, onclick: () => deleteEndpoint(ep) }, "Delete"));
 
   // The "working…" label goes under the control that started it, in a line every row
@@ -235,7 +235,9 @@ function updateSelection(items) {
   const shown = items.filter((ep) => selected.has(ep.id)).length;
   $("selectAll").checked = items.length > 0 && shown === items.length;
   $("selectAll").indeterminate = shown > 0 && shown < items.length;
-  $("bulkBar").hidden = selected.size === 0;
+  for (const id of ["bulkCheck", "bulkEnable", "bulkDisable", "bulkDelete", "bulkClear"]) {
+    $(id).hidden = selected.size === 0;
+  }
   const hidden = selected.size - shown;
   $("bulkCount").textContent = `Selected: ${selected.size}` +
     (hidden > 0 ? ` (${hidden} not shown by the search)` : "");

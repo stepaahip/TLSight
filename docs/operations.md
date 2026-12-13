@@ -7,14 +7,16 @@ started Compose.
 
 **Settings → Send test email** checks the SMTP setup with the saved settings (roadmap D52);
 the email goes to the recipients (`ALERT_TO`) only, and the page shows the SMTP error if it
-fails. The same through the API:
+fails. It works only while email alerts are on: otherwise the button is disabled and the
+request is answered `denied` with the reason. The same through the API:
 
 ```bash
 curl -s -X POST -H 'X-Requested-By: tlsight' -H 'Content-Type: application/json' \
   -d '{}' http://127.0.0.1:8080/api/test-email
 # → {"request_id": "<id>"}; then, after a few seconds:
 curl -s http://127.0.0.1:8080/api/requests/<id>
-# → "status": "ok" with the recipients, or "error" with the SMTP reason (no secrets)
+# → "status": "ok" with the recipients, "error" with the SMTP reason (no secrets),
+#   or "denied" while email alerts are off
 ```
 
 ## Alert delivery

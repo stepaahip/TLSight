@@ -78,8 +78,8 @@ Change or reset the values below.</div>
         <dt>State</dt><dd id="emailState">{{ email_state }}</dd>
       </dl>
       <div class="file-actions">
-        <button type="button" class="btn btn-outline" id="testEmailBtn">Send test email</button>
-        <span class="muted small">Uses the saved settings: save changes first.</span>
+        <button type="button" class="btn btn-outline" id="testEmailBtn"{% if not email_on %} disabled{% endif %}>Send test email</button>
+        <span class="muted small">{% if email_on %}Uses the saved settings: save changes first.{% else %}Email alerts are off: switch them on and save first.{% endif %}</span>
         <span id="testEmailResult" role="status"></span>
       </div>
       {% endif %}

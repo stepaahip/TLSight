@@ -120,7 +120,7 @@ Request:
 | `import_endpoints` | `rows`: 1–20 objects `{host, port, connect_ip?}` | `added` (ids), `exists` (count), `failed` (`[{index, error}]`) |
 | `set_endpoint_ca` | `endpoint_id`, `data_b64` (base64 of a PEM or DER file, ≤ 30000 chars) | `certificates` (count), `check_id`; `rejected` if the file is not a usable CA |
 | `clear_endpoint_ca` | `endpoint_id` | `check_id` |
-| `send_test_email` | none | ok / SMTP error text (no secrets) |
+| `send_test_email` | none | ok / SMTP error text (no secrets); `denied` while email alerts are off |
 | `set_settings` | `values`: object of Settings page keys (§10) → text (1–1024 printable characters) or `null` (remove the override) | `changed` (keys whose effective value changed); `rejected` with the validation errors, nothing saved |
 | `check_endpoints` | `endpoint_ids`: 1–100 unique ids (D53) | `endpoint_ids` (queued or already waiting), `queued` (count), `skipped` (disabled or unknown ids); the checks run in the background |
 | `check_all` | none | as `check_endpoints`, for every enabled endpoint |
@@ -400,7 +400,7 @@ switching emails on later never sends what happened while they were off.
   `alert_send_failed` (WARNING, ERROR when given up), `endpoint_added` / `endpoint_updated` /
   `endpoint_deleted` / `endpoint_connect_ip_set` / `endpoint_ca_set` / `endpoint_ca_cleared` /
   `endpoints_imported`, `request_rejected` with the reason, `test_email_sent` /
-  `test_email_failed`, `start`, `worker_ready`, `stop`, `migration_applied`, `db_backup`,
+  `test_email_failed` / `test_email_refused`, `start`, `worker_ready`, `stop`, `migration_applied`, `db_backup`,
   `retention`, `cycle_start` / `cycle_finish`, `tick_failed`, `worker_already_running`.
 - `/metrics` is built by web from the database (text exposition, no extra dependency). Final
   series and example alert rules: [metrics.md](metrics.md).

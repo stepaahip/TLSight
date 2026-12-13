@@ -92,7 +92,7 @@ what happened meanwhile. The state is shown on the Settings and About pages and 
 
 | Variable | Default | Notes |
 |---|---|---|
-| `EMAIL_ALERTS` | `on` | **Settings page**. `off` pauses alert emails and keeps the SMTP settings; the test email still works |
+| `EMAIL_ALERTS` | `on` | **Settings page**. `off` pauses alert emails and keeps the SMTP settings; the test email is refused while alerts are off |
 | `SMTP_HOST` | unset | unset → no alert emails (INFO `event=email_alerts state=off` at startup) |
 | `SMTP_PORT` | `587` | |
 | `SMTP_TLS` | `starttls` | `starttls` (587) or `ssl` (465). There is no plain-text mode: `none` stops the worker with an error, and a server that does not offer STARTTLS is refused. The server certificate is always verified |

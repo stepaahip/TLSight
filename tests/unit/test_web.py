@@ -814,3 +814,31 @@ def test_endpoints_api_has_a_short_issuer(env):
 
     assert ep["issuer_short"] == "Let's Encrypt R11"
     assert ep["issuer"] == "CN=R11,O=Let's Encrypt,C=US"
+
+
+def test_test_email_button_is_disabled_while_email_alerts_are_off(env):
+    client, db, _ = env
+    _publish_settings(db, {"EMAIL_ALERTS": "off"})
+
+    html = client.get("/settings").get_data(as_text=True)
+
+    assert '<button type="button" class="btn btn-outline" id="testEmailBtn" disabled>' in html
+    assert "Email alerts are off: switch them on and save first." in html
+
+    _publish_settings(db, {})
+    html = client.get("/settings").get_data(as_text=True)
+    assert 'id="testEmailBtn">Send test email' in html
+
+
+def test_index_counts_stay_in_the_selection_bar(env):
+    client, _, _ = env
+
+    html = client.get("/").get_data(as_text=True)
+
+    # the bar is always there: endpoints and selected count; actions appear with a selection
+    assert '<div class="bulk-bar" id="bulkBar">' in html
+    bar = html[html.index('id="bulkBar"') : html.index('id="bulkWorking"')]
+    assert 'id="statusText"' in bar
+    assert "Selected: 0" in bar
+    assert 'id="bulkCheck" hidden' in bar
+    assert '<div class="muted small header-stats" id="workerText"></div>' in html

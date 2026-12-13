@@ -30,10 +30,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dark theme for every page.
 - Main page: a checkbox per row and "select all"; Check, Enable, Disable and Delete for the
   selected endpoints, and a "Check all" button. Checks run in the background; the table
-  updates as results arrive and reports how many failed.
+  updates as results arrive and reports how many failed. The bar above the table always
+  shows the endpoint and selected counts; its buttons appear with a selection.
 
 ### Changed
 
+- "Send test email" works only while email alerts are on (the button is disabled, the API
+  answers `denied`).
+- Main page: the row button "Run" is now "Check", like the bulk action; the endpoint count
+  moved from the header to the selection bar (the header keeps the last cycle time).
 - Main page: the Subject column is gone (it repeated the host; still on the endpoint page and
   in the search); Issuer shows a short name such as "Let's Encrypt R11", the full DN in the
   tooltip.

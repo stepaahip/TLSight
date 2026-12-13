@@ -438,6 +438,19 @@ def test_send_test_email(setup):
     assert (failed["status"], failed["error"]) == ("error", "SMTP authentication failed (535)")
 
 
+def test_test_email_is_refused_while_email_alerts_are_off(setup):
+    processor, _, _ = setup
+    processor.worker.reconfigure(replace(processor.config, email_alerts_switch=False))
+
+    result = call(processor, "send_test_email")
+
+    assert (result["status"], result["error"]) == (
+        "denied",
+        "email alerts are off (EMAIL_ALERTS=off); switch them on first",
+    )
+    assert processor.worker.send.sent == []
+
+
 def test_internal_error_becomes_error_result(setup, caplog):
     processor, db, _ = setup
     endpoint_id = add(db, "a.test")

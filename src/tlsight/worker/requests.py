@@ -476,6 +476,12 @@ class RequestProcessor:
         return Outcome("ok", {"endpoint_id": endpoint_id, "check_id": check_id})
 
     def _test_email(self) -> Outcome:
+        # Only while email alerts are on (owner decision 2026-12-13): the test checks the setup
+        # that alerts use, and "off" means no email at all.
+        if not self.config.email_alerts:
+            state = self.config.email_alerts_state().removeprefix("off reason=")
+            log.info("event=test_email_refused reason=%s", state)
+            return Outcome("denied", error=f"email alerts are off ({state}); switch them on first")
         smtp = self.config.smtp
         try:
             self.worker.send(smtp, TEST_EMAIL_SUBJECT, TEST_EMAIL_BODY)
