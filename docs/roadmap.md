@@ -583,8 +583,10 @@ Backup and restore (MVP criterion 6, D49):
       before, none after the password was piped in; file `app` `0400`; the worker cannot write
       the volume; terminal entry asked twice without echo, different entries refused;
       `--remove` works.
-- [ ] Owner's host: clean start from a new directory with the log volumes, SMTP password set
-      with `docker compose run --rm smtp-password`, test email.
+- [x] Owner's host: clean start with empty volumes (`down -v`) and the log volumes; email off
+      by default, Settings page and main page header. Confirmed by the owner (2026-12-13).
+- [ ] Owner's host: SMTP password set with `docker compose run --rm smtp-password`, email
+      switched on, test email received.
 - [ ] `v1.0.0-rc.1` (private): the pipeline end to end; pull on the owner's host.
 - [ ] Before each release tag: the owner rereads the documentation and READMEs.
 - [ ] Going public at a release candidate (`docs/releasing.md`), then a signed rc.
