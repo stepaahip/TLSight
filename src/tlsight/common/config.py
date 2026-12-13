@@ -30,6 +30,7 @@ SETTINGS_KEYS = (
     "SMTP_FROM",
     "ALERT_TO",
     "ALERT_THRESHOLDS_DAYS",
+    "LOG_LEVEL",
 )
 MAX_SETTING_CHARS = 1024  # also the CHECK in migration 005
 DEFAULT_TRUSTED_HOSTS = ("127.0.0.1", "localhost", "[::1]")

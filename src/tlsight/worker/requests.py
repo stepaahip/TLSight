@@ -23,6 +23,7 @@ from tlsight.common import ipc
 from tlsight.common.clock import to_iso, utc_now
 from tlsight.common.config import ConfigError, WorkerConfig
 from tlsight.common.db import connect_rw
+from tlsight.common.logs import set_log_level
 from tlsight.common.masking import mask_secrets
 from tlsight.worker import mailer, settings, store
 from tlsight.worker.checker import CheckResult
@@ -458,6 +459,8 @@ class RequestProcessor:
             log.info("event=email_alerts state=%s", config.email_alerts_state())
             if config.email_alerts and (problem := mailer.password_problem(config.smtp)):
                 log.warning("event=smtp_password_unusable error=%r", problem)
+        if "LOG_LEVEL" in changed:
+            set_log_level(config.log.level, log, "settings")
         if config.check_retention_days < old_retention:
             self.worker.delete_old_checks()
         return Outcome("ok", {"changed": list(changed)})

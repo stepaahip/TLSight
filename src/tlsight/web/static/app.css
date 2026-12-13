@@ -210,6 +210,8 @@ select.settings-input, .settings-number { width: 9rem; }
           border: 1px solid var(--border); color: var(--muted); }
 .source-ui { border-color: var(--primary); color: var(--primary); }
 .settings-actions { display: flex; align-items: center; gap: .75rem; margin-bottom: 1rem; }
+.field-error { color: var(--danger); font-size: .875rem; white-space: pre-line; }
+.settings-input.invalid { border-color: var(--danger); box-shadow: 0 0 0 .15rem var(--error-border); }
 @media (max-width: 640px) {
   .settings-grid { grid-template-columns: 1fr; gap: .25rem; }
   .settings-label { padding-top: .5rem; }

@@ -60,6 +60,7 @@ Change or reset the values below.</div>
             <span class="source source-{{ row.source }}">{{ row.source_label }}</span>
             {% if row.resettable %}<button type="button" class="btn btn-outline btn-sm reset-btn" data-key="{{ f.key }}">Reset to .env</button>{% endif %}
           </div>
+          <div class="field-error" id="err-{{ f.key }}" role="alert" hidden></div>
           <div class="muted small">{{ f.help }}{% if row.resettable %} In <code>.env</code>: {{ row.env_value }}.{% endif %}</div>
         </div>
         {% endfor %}
@@ -79,6 +80,7 @@ Change or reset the values below.</div>
       <div class="file-actions">
         <button type="button" class="btn btn-outline" id="testEmailBtn">Send test email</button>
         <span class="muted small">Uses the saved settings: save changes first.</span>
+        <span id="testEmailResult" role="status"></span>
       </div>
       {% endif %}
     </section>
@@ -87,6 +89,7 @@ Change or reset the values below.</div>
       <button type="submit" class="btn btn-primary" id="saveBtn">Save</button>
       <span class="working" id="saveWorking"></span>
     </div>
+    <div class="message error save-error" id="saveError" role="alert" hidden></div>
   </form>
   {% endif %}
 

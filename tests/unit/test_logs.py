@@ -6,7 +6,7 @@ import stat
 import pytest
 
 from tlsight.common.config import LogConfig
-from tlsight.common.logs import LogSetupError, log_startup, setup_logging
+from tlsight.common.logs import LogSetupError, log_startup, set_log_level, setup_logging
 from tlsight.common.version import BuildInfo
 
 
@@ -134,3 +134,28 @@ def test_access_log_unwritable_dir_fails(tmp_path):
 
     with pytest.raises(LogSetupError, match="cannot open"):
         setup_access_log(LogConfig(dir=str(tmp_path / "missing")))
+
+
+@pytest.fixture
+def root_level():
+    root = logging.getLogger()
+    before = root.level
+    yield root
+    root.setLevel(before)
+
+
+@pytest.mark.parametrize(("start", "new"), [("INFO", "ERROR"), ("ERROR", "DEBUG")])
+def test_set_log_level_logs_the_change_either_way(root_level, start, new):
+    """The change line is a WARNING written at the more verbose level, so it is never lost
+    (going to ERROR it is written before the change, coming from ERROR after it)."""
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    root_level.addHandler(handler)
+    try:
+        root_level.setLevel(start)
+        assert set_log_level(new, logging.getLogger("t"), "settings") is True
+        assert logging.getLevelName(root_level.level) == new
+        assert f"event=log_level_changed old={start} new={new} source=settings" in stream.getvalue()
+        assert set_log_level(new, logging.getLogger("t"), "settings") is False
+    finally:
+        root_level.removeHandler(handler)

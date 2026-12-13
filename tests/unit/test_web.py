@@ -704,3 +704,51 @@ def test_settings_end_to_end(env, tmp_path):
     html = client.get("/settings").get_data(as_text=True)
     assert re.search(r'id="set-CHECK_RETENTION_DAYS"[^>]*value="30"', html)
     assert '<dd id="emailState">off: SMTP_HOST is not set in .env</dd>' in html
+
+
+def test_settings_page_has_logging_and_error_places(env):
+    client, db, _ = env
+    _publish_settings(db, {"LOG_LEVEL": "WARNING"})
+
+    html = client.get("/settings").get_data(as_text=True)
+
+    assert "<h2>Logging</h2>" in html
+    assert '<option value="WARNING" selected>WARNING</option>' in html
+    # errors show under each field and next to Save, not only in the banner at the top
+    assert 'id="err-SMTP_FROM"' in html
+    assert 'id="err-LOG_LEVEL"' in html
+    assert 'id="saveError"' in html
+    assert 'id="testEmailResult"' in html
+    assert re.search(r'id="set-ALERT_TO"[^>]*data-kind="emails"', html)
+
+
+def test_web_applies_the_published_log_level(env):
+    from tlsight.web.loglevel import CHECK_EVERY_SECONDS, LogLevelSync
+
+    _, db, _ = env
+    root = logging.getLogger()
+    before = root.level
+    now = [100.0]
+    sync = LogLevelSync(db, clock=lambda: now[0])
+    try:
+        root.setLevel(logging.INFO)
+        sync.maybe_apply()  # nothing published yet: the environment level stays
+        assert root.level == logging.INFO
+
+        _publish_settings(db, {"LOG_LEVEL": "DEBUG"})
+        sync.maybe_apply()  # checked a moment ago
+        assert root.level == logging.INFO
+        now[0] += CHECK_EVERY_SECONDS
+        sync.maybe_apply()
+        assert root.level == logging.DEBUG
+    finally:
+        root.setLevel(before)
+
+
+def test_log_level_sync_ignores_a_missing_database(tmp_path):
+    from tlsight.web.loglevel import LogLevelSync
+
+    root = logging.getLogger()
+    before = root.level
+    LogLevelSync(str(tmp_path / "missing.db")).maybe_apply()
+    assert root.level == before

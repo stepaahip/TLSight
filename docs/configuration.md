@@ -21,7 +21,7 @@ Rules:
 | `DB_PATH` | `/data/app.db` | absolute path; web opens it read-only and never creates it |
 | `IPC_DIR` | `/ipc` | request/result files (architecture §5) |
 | `LOG_DIR` | `/logs` | must exist and be writable, otherwise the process exits |
-| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
+| `LOG_LEVEL` | `INFO` | **Settings page** (web and worker together). `DEBUG`, `INFO`, `WARNING`, `ERROR`. A change on the page applies without a restart; lines written while a container starts use the `.env` value |
 | `LOG_MAX_BYTES` | `10485760` (10 MB) | rotation size, 64 KiB … 1 GiB |
 | `LOG_BACKUP_COUNT` | `5` | rotated files kept, 1 … 100 |
 | `MAX_PENDING_REQUESTS` | `20` | request queue limit (web answers `429`, the worker answers extra files `rejected`) |
@@ -60,7 +60,7 @@ Variables marked **Settings page** can also be set in the UI (next section).
 
 **Settings** (next to *Metrics* on the main page) shows and changes these variables:
 `THEME`, `CHECK_INTERVAL_SECONDS`, `CHECK_RETENTION_DAYS`, `EMAIL_ALERTS`, `SMTP_FROM`,
-`ALERT_TO`, `ALERT_THRESHOLDS_DAYS` (roadmap D52).
+`ALERT_TO`, `ALERT_THRESHOLDS_DAYS`, `LOG_LEVEL` (roadmap D52).
 
 - `.env` gives the default; a value saved on the page overrides it and is kept in the
   database (`ui_settings`), so it survives restarts and upgrades. Each field shows its source
@@ -70,7 +70,11 @@ Variables marked **Settings page** can also be set in the UI (next section).
 - The worker validates a saved value exactly like the environment variable (same ranges and
   formats) and applies it at once: a new check interval also moves the current wait, a lower
   retention deletes old checks right away. Every change is logged as
-  `event=settings_changed key=... old=... new=...`.
+  `event=settings_changed key=... old=... new=...`. The page checks email addresses and the
+  interval before sending; errors are shown under the field and next to **Save**.
+- `LOG_LEVEL` is one level for web and worker. The worker applies it at once and logs
+  `event=log_level_changed` as a WARNING; web picks it up with its next request (checked at
+  most every 5 s). Lines written while a container starts use `.env`.
 - If saved values no longer fit `.env` at startup (e.g. after a manual edit), the worker logs
   an ERROR `event=settings_invalid`, starts with `.env` alone and the page shows the reason.
 - The SMTP connection (`SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USER`, the password file) is

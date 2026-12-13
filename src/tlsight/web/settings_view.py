@@ -7,14 +7,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from tlsight.common.config import THEMES
+from tlsight.common.config import LOG_LEVELS, THEMES
 
 
 @dataclass(frozen=True, slots=True)
 class Field:
     key: str
     label: str
-    kind: str  # select | hours | number | email | text
+    kind: str  # select | hours | number | email | emails | text
     help: str
     options: tuple[str, ...] = ()
     minimum: int | None = None
@@ -50,12 +50,19 @@ FIELDS = {
         ("on", "off"),
     ),
     "SMTP_FROM": Field("SMTP_FROM", "Sender", "email", "The From address of alert emails."),
-    "ALERT_TO": Field("ALERT_TO", "Recipients", "text", "Comma-separated email addresses."),
+    "ALERT_TO": Field("ALERT_TO", "Recipients", "emails", "Comma-separated email addresses."),
     "ALERT_THRESHOLDS_DAYS": Field(
         "ALERT_THRESHOLDS_DAYS",
         "Alert thresholds",
         "text",
         "Days before expiry, comma-separated, 1-365 each.",
+    ),
+    "LOG_LEVEL": Field(
+        "LOG_LEVEL",
+        "Log level",
+        "select",
+        "Web and worker; applies at once. Lines written while a container starts use .env.",
+        LOG_LEVELS,
     ),
 }
 
@@ -63,6 +70,7 @@ SECTIONS = (
     ("Appearance", ("THEME",)),
     ("Checks", ("CHECK_INTERVAL_SECONDS", "CHECK_RETENTION_DAYS")),
     ("Email alerts", ("EMAIL_ALERTS", "SMTP_FROM", "ALERT_TO", "ALERT_THRESHOLDS_DAYS")),
+    ("Logging", ("LOG_LEVEL",)),
 )
 
 SOURCES = {"ui": "set here", "env": "from .env", "default": "default"}

@@ -23,6 +23,7 @@ from tlsight.common.db import connect_ro
 from tlsight.common.logs import ACCESS_LOGGER, log_startup, setup_access_log, setup_logging
 from tlsight.common.version import COPYRIGHT_HOLDER, FIRST_YEAR, PROJECT_URL, build_info
 from tlsight.web import certfiles, csvfile, metrics, queries, settings_view
+from tlsight.web.loglevel import LogLevelSync
 
 log = logging.getLogger("tlsight.web")
 access_log = logging.getLogger(ACCESS_LOGGER)
@@ -84,6 +85,14 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
         JSON_SORT_KEYS=False,
         SEND_FILE_MAX_AGE_DEFAULT=0,
     )
+
+    # LOG_LEVEL from the Settings page; only where this app owns the logging setup.
+    level_sync = LogLevelSync(config.db_path) if configure_logging else None
+
+    @app.before_request
+    def sync_log_level() -> None:
+        if level_sync is not None:
+            level_sync.maybe_apply()
 
     def body() -> dict[str, Any]:
         data = request.get_json(silent=True)

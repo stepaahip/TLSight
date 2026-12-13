@@ -44,7 +44,7 @@ services:
     environment:
       # Host names the UI is opened with; keep localhost (health checks use it).
       TRUSTED_HOSTS: ${TRUSTED_HOSTS:-localhost,127.0.0.1,[::1]}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_LEVEL: ${LOG_LEVEL:-}
     volumes:
       - data:/data:ro
       - ipc:/ipc
@@ -78,7 +78,7 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       ALERT_TO: ${ALERT_TO:-}
       THEME: ${THEME:-}
-      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_LEVEL: ${LOG_LEVEL:-}
     volumes:
       - data:/data
       - ipc:/ipc

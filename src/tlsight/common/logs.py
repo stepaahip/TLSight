@@ -72,6 +72,30 @@ def setup_logging(
     return root
 
 
+def set_log_level(level: str, logger: logging.Logger, source: str) -> bool:
+    """Change the root level at run time (Settings page, D52); False when it is unchanged.
+
+    The change is logged as WARNING at the more verbose of the two levels, so the line is
+    written whichever way the level moves.
+    """
+    root = logging.getLogger()
+    new = logging.getLevelNamesMapping()[level]
+    if new == root.level:
+        return False
+    old = logging.getLevelName(root.level)
+
+    def note() -> None:
+        logger.warning("event=log_level_changed old=%s new=%s source=%s", old, level, source)
+
+    if new > root.level:
+        note()
+        root.setLevel(new)
+    else:
+        root.setLevel(new)
+        note()
+    return True
+
+
 ACCESS_LOGGER = "tlsight.access"
 
 

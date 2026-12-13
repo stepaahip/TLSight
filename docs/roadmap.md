@@ -545,7 +545,15 @@ Backup and restore (MVP criterion 6, D49):
 - [x] `SMTP_TLS=none` removed (D52): a config error at startup; the mailer always uses TLS and
       refuses a server without STARTTLS. Verified: `test_server_without_starttls_is_refused`,
       config tests; SMTP tests now run over STARTTLS with a generated CA.
-- [ ] Owner's host: Settings page (save, reset, test email, theme, `.env` sources).
+- [x] Settings page: `LOG_LEVEL` for web and worker (owner request 2026-12-12), applied
+      without a restart (worker at once, web on its next request); errors under the field and
+      next to Save, email addresses checked in the browser too (owner: an invalid sender
+      seemed to be accepted, the error was only in the banner at the top). Verified:
+      `test_log_level_applies_at_once`, `test_saved_log_level_applies_after_startup_lines`,
+      `test_set_log_level_logs_the_change_either_way`, `test_web_applies_the_published_log_level`,
+      `test_settings_page_has_logging_and_error_places`.
+- [ ] Owner's host: Settings page (save, reset, test email, theme, `.env` sources, log level,
+      field errors).
 - [ ] `v1.0.0-rc.1` (private): the pipeline end to end; pull on the owner's host.
 - [ ] Before each release tag: the owner rereads the documentation and READMEs.
 - [ ] Going public at a release candidate (`docs/releasing.md`), then a signed rc.

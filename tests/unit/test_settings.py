@@ -26,6 +26,14 @@ SMTP_ENV = {
 }
 
 
+@pytest.fixture(autouse=True)
+def _restore_root_level():
+    root = logging.getLogger()
+    before = root.level
+    yield
+    root.setLevel(before)
+
+
 @pytest.fixture
 def setup(tmp_path):
     db = str(tmp_path / "app.db")
@@ -276,3 +284,28 @@ def test_saved_values_that_no_longer_fit_env_fall_back_to_env(monkeypatch, tmp_p
     assert "SMTP_FROM: not an email address" in data["error"]
     assert data["values"]["SMTP_FROM"]["source"] == "default"
     assert "ERROR tlsight.worker event=settings_invalid using=env" in log_text
+
+
+def test_log_level_applies_at_once(setup, caplog):
+    processor, db = setup
+    caplog.set_level(logging.INFO)
+
+    result = set_values(processor, {"LOG_LEVEL": "WARNING"})
+
+    assert result["status"] == "ok"
+    assert result["data"]["changed"] == ["LOG_LEVEL"]
+    assert logging.getLogger().level == logging.WARNING
+    assert "event=log_level_changed old=INFO new=WARNING source=settings" in caplog.text
+    data, _ = published(db)
+    assert (data["values"]["LOG_LEVEL"]["value"], data["values"]["LOG_LEVEL"]["source"]) == (
+        "WARNING",
+        "ui",
+    )
+
+
+def test_saved_log_level_applies_after_startup_lines(monkeypatch, tmp_path):
+    _, _, log_text = _start_worker(monkeypatch, tmp_path, {"LOG_LEVEL": "DEBUG"})
+
+    # The start line uses .env (INFO); the saved level follows once the DB is read.
+    assert "event=start component=worker" in log_text
+    assert "event=log_level_changed old=INFO new=DEBUG source=settings" in log_text

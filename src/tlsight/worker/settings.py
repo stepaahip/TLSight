@@ -65,6 +65,7 @@ def values(config: WorkerConfig) -> dict[str, str | None]:
         "SMTP_FROM": config.smtp.mail_from,
         "ALERT_TO": ", ".join(config.smtp.alert_to) or None,
         "ALERT_THRESHOLDS_DAYS": ", ".join(str(d) for d in config.alert_thresholds_days),
+        "LOG_LEVEL": config.log.level,
     }
 
 

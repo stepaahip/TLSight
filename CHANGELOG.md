@@ -24,7 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   history retention, email alerts on/off, sender, recipients and alert thresholds. A value set
   there overrides `.env` and applies at once, without a restart; each field shows where its
   value comes from and can be reset to `.env` when `.env` sets it. The SMTP connection is shown read-only, and
-  "Send test email" is back as a button.
+  "Send test email" is back as a button. `LOG_LEVEL` (web and worker together) is set there
+  too and applies without a restart. Invalid values are shown under their field and next to
+  Save.
 - Dark theme for every page.
 
 ### Changed

@@ -26,7 +26,7 @@ from pathlib import Path
 from tlsight.common.clock import to_iso, utc_now
 from tlsight.common.config import ConfigError, WorkerConfig, load_worker_config
 from tlsight.common.db import connect_rw
-from tlsight.common.logs import LogSetupError, log_startup, setup_logging
+from tlsight.common.logs import LogSetupError, log_startup, set_log_level, setup_logging
 from tlsight.common.version import BuildInfo, build_info
 from tlsight.worker import mailer, settings, store
 from tlsight.worker.migrate import MigrationError, backup, migrate, restore
@@ -236,6 +236,8 @@ def _run(env_config: WorkerConfig, env: Mapping[str, str], build: BuildInfo) -> 
     with connect_rw(env_config.db_path) as conn:
         store.record_start(conn, to_iso(utc_now()), build.version, build.commit)
     config, _ = _apply_settings(env_config, env)
+    # Lines before this one use LOG_LEVEL from the environment.
+    set_log_level(config.log.level, log, "settings")
     for warning in config.startup_warnings():
         log.warning("event=config_warning %s", warning)
     log.info("event=email_alerts state=%s", config.email_alerts_state())

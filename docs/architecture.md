@@ -351,12 +351,14 @@ switching emails on later never sends what happened while they were off.
   port, TLS mode and user stay there. There is no plain-text SMTP: `SMTP_TLS` is `starttls`
   or `ssl`, and the server certificate is verified (D52).
 - Settings page (D52): `THEME`, `CHECK_INTERVAL_SECONDS`, `CHECK_RETENTION_DAYS`,
-  `EMAIL_ALERTS`, `SMTP_FROM`, `ALERT_TO`, `ALERT_THRESHOLDS_DAYS` may be overridden in the UI.
+  `EMAIL_ALERTS`, `SMTP_FROM`, `ALERT_TO`, `ALERT_THRESHOLDS_DAYS`, `LOG_LEVEL` may be
+  overridden in the UI.
   Web only writes a `set_settings` request; the worker builds the configuration from its
   environment plus the saved values with the startup loader (same validation), stores them in
   `ui_settings`, applies them at once and publishes the effective values and their sources to
-  `worker_status.settings_json`. Web never sees the worker's environment, and the theme reaches
-  web the same way. Saved values that no longer fit the environment at startup are ignored
+  `worker_status.settings_json`. Web never sees the worker's environment; the theme and the log
+  level reach web the same way (web applies the published `LOG_LEVEL` on a request, at most
+  every 5 s). Saved values that no longer fit the environment at startup are ignored
   with an ERROR (`settings_invalid`), and the page shows why.
 - Logs, API responses and request/result files never contain secrets. Values whose names look
   secret (`password`, `token`, `key`, `secret`, `auth`) and credentials in URLs are masked.
@@ -384,7 +386,7 @@ switching emails on later never sends what happened while they were off.
 - First log line: component, version, commit, build date.
 - Business events (one line each, `event=...`): `check_result`, `email_alerts` (on/off and why,
   at start and after a change), `smtp_password_unusable`, `setting_from_ui` (at start),
-  `settings_changed` (key, old, new), `settings_rejected`, `settings_invalid`, `alert_queued`, `alert_skipped`, `alert_sent`,
+  `settings_changed` (key, old, new), `log_level_changed` (WARNING, worker and web), `settings_rejected`, `settings_invalid`, `alert_queued`, `alert_skipped`, `alert_sent`,
   `alert_send_failed` (WARNING, ERROR when given up), `endpoint_added` / `endpoint_updated` /
   `endpoint_deleted` / `endpoint_connect_ip_set` / `endpoint_ca_set` / `endpoint_ca_cleared` /
   `endpoints_imported`, `request_rejected` with the reason, `test_email_sent` /
