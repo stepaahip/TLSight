@@ -31,8 +31,23 @@ Watch for failed deliveries with the `tlsight_alerts{status="failed"}` metric
 ([metrics.md](metrics.md)) or in the log:
 
 ```bash
-grep 'event=alert_send_failed' logs/worker/worker.log
+docker compose exec worker grep 'event=alert_send_failed' /logs/worker.log
 ```
+
+## Logs
+
+web and worker write each line to stdout and to rotated files in their own named volume
+(`logs-web`: `app.log`, `access.log`; `logs-worker`: `worker.log`), so the files survive
+recreates and upgrades, while `docker compose logs` keeps only the current container's output.
+
+```bash
+docker compose logs -f worker web                         # recent lines, all components
+docker compose exec worker tail -f /logs/worker.log       # the file, with its history
+docker compose exec web tail -f /logs/app.log /logs/access.log
+docker compose cp worker:/logs/worker.log .               # a copy on the host
+```
+
+The volumes are removed only with `docker compose down -v` (which also deletes the database).
 
 ## Backup
 

@@ -53,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     (only if you use an SMTP password).
   - database migration `005` (Settings page) runs at the first start, after an automatic
     backup.
+  - log files are in the named volumes `logs-web` and `logs-worker` instead of `./logs/web`
+    and `./logs/worker`: no `sudo install` step any more. Old files are not moved; the host
+    directory `logs/` can be deleted (`sudo rm -rf logs`). Read logs with
+    `docker compose logs` or `docker compose exec worker tail -f /logs/worker.log`.
 - `SMTP_TLS=none` is no longer accepted: alerts and the SMTP password always travel over TLS
   (`starttls` or `ssl`), and a server that does not offer STARTTLS is refused.
 - `SMTP_HOST` without `SMTP_FROM` or `ALERT_TO` no longer stops the worker: email alerts stay

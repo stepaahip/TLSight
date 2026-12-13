@@ -63,7 +63,7 @@ Starlette + Uvicorn would mean a rewrite without a security gain for this size.
 | `cap_drop: [ALL]`, `no-new-privileges:true` | yes | yes | yes |
 | `ports` | `127.0.0.1:${APP_PORT:-8080}:8080` | – | – |
 | `networks` | `frontend`, `app` | `app` (internal) | `egress` |
-| volumes | – | `data:/data:ro`, `ipc:/ipc`, `./logs/web:/logs` | `data:/data`, `ipc:/ipc`, `./logs/worker:/logs` |
+| volumes | – | `data:/data:ro`, `ipc:/ipc`, `logs-web:/logs` | `data:/data`, `ipc:/ipc`, `logs-worker:/logs` |
 | secret files | – | – | `./secrets:/run/secrets:ro` (optional `smtp_password`) |
 | healthcheck | `GET /edge-health` (HAProxy `monitor-uri`, edge itself) | `GET /health` (Python `http.client`, `Host: localhost`) | heartbeat file age in `/tmp` (< 120 s) |
 | `depends_on` | web healthy | worker healthy (schema migrated) | – |
@@ -87,9 +87,10 @@ requests per 10 s per client (`429`), `X-Forwarded-For` replaced, `Server` heade
 web re-resolved through Docker DNS after a recreate; logs to stdout only denied requests and
 errors (`option dontlog-normal`), web logs every request in `access.log`.
 
-`web` and `worker` share UID `10001` because they share the `ipc` volume. Host directories
-mounted into them (`./logs/*`, `./secrets`) must be readable or writable by UID 10001:
-bind mounts keep host ownership (see §11 and `docs/configuration.md`).
+`web` and `worker` share UID `10001` because they share the `ipc` volume. The only host
+directory mounted into a container is `./secrets` (worker, read-only), which must be readable
+by UID 10001: bind mounts keep host ownership (`docs/configuration.md`). Logs are in named
+volumes (§11).
 
 ## 5. Request-file protocol (web → worker)
 
@@ -378,8 +379,8 @@ switching emails on later never sends what happened while they were off.
 ## 11. Logging and metrics
 
 - **web** and **worker** log every line twice, in the same format:
-  - to a file in `/logs` (host bind mount, each component only its own directory:
-    `./logs/web` → `app.log`, `access.log`; `./logs/worker` → `worker.log`), rotated by the
+  - to a file in `/logs` (a named volume per component, mounted only into it:
+    `logs-web` → `app.log`, `access.log`; `logs-worker` → `worker.log`), rotated by the
     application with `RotatingFileHandler` (`LOG_MAX_BYTES` default 10 MB, `LOG_BACKUP_COUNT`
     default 5), file mode `0640`;
   - to stdout, rotated by Docker `json-file` (10 MB × 3), so `docker compose logs` works.
@@ -390,9 +391,11 @@ switching emails on later never sends what happened while they were off.
   - Raising Gunicorn `workers` above 1 requires changing this design first (per-process files
     or external rotation).
 - **edge** (HAProxy) logs to stdout only (Docker rotation); it logs denied requests and errors.
-- Host directories are created once with owner `10001`, the host user's group and mode `2750` (setgid: new files inherit the group, so the host user can read `0640` files without sudo)
-  (`install -d -o 10001 -g "$(id -g)" -m 2750 logs/web logs/worker`). If they are missing or not
-  writable, the component logs an ERROR to stdout and exits (fail fast, no silent stdout-only mode).
+- The log volumes are named volumes (roadmap D54): Docker creates them from the image's
+  `/logs` (owner `10001`, mode `0750`), so no host directory or sudo is needed and they survive
+  recreates and upgrades. Host bind mounts were dropped: Docker creates a missing bind source
+  as root, and the process then cannot write. If `/logs` is not writable anyway, the component
+  logs an ERROR to stdout and exits (fail fast, no silent stdout-only mode).
 - First log line: component, version, commit, build date.
 - Business events (one line each, `event=...`): `check_result`, `email_alerts` (on/off and why,
   at start and after a change), `smtp_password_unusable`, `setting_from_ui` (at start),

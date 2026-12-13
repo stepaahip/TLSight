@@ -295,8 +295,6 @@ jobs:
             echo "mkdir tlsight && cd tlsight"
             echo "curl -fsSLO $base/docker-compose.yml"
             echo "curl -fsSL -o .env $base/env.example   # all settings with defaults; chmod 600"
-            # shellcheck disable=SC2016 # printed literally for the user to run
-            echo 'sudo install -d -o 10001 -g "$(id -g)" -m 2750 logs/web logs/worker'
             echo "docker compose up -d"
             echo '```'
             echo

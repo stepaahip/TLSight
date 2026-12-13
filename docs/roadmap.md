@@ -26,7 +26,7 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D12 (was P5) | Allowed ports default `443,8443` (`ALLOWED_PORTS`) | Limits port scanning through the checker |
 | D13 (was P6) | Two separate Python images: `ssl-monitor-web`, `ssl-monitor-worker` | Each image has only its own dependencies |
 | D14 (was P7) | Bootstrap vendored into `static/` (no CDN); strict CSP `default-src 'self'`, no inline scripts | No third-party requests; CSP without exceptions |
-| D15 (was P2) | Logs to rotated files on a host bind mount (`./logs/web`, `./logs/worker`) **and** to stdout; rotation by the application (`RotatingFileHandler`, 10 MB × 5); edge logs to stdout only | Logs readable on the host without entering containers (architecture §11) |
+| D15 (was P2) | (Volumes changed by D54.) Logs to rotated files on a host bind mount (`./logs/web`, `./logs/worker`) **and** to stdout; rotation by the application (`RotatingFileHandler`, 10 MB × 5); edge logs to stdout only | Logs readable on the host without entering containers (architecture §11) |
 | D16 | Alert thresholds `30,14,7,1` (was `30,20,10,5,1` in legacy code), crossing semantics: an alert fires when `days_left` is at or below a threshold not yet alerted for this certificate, not only on the exact day | A missed check on the threshold day must not lose the alert |
 | D17 | Metrics are renamed freely in Phase 7, no compatibility aliases | Nothing consumes the legacy metrics yet |
 | D18 | Endpoints start on ports `443,8443` only (D12 default kept) | All current endpoints use 443 |
@@ -63,6 +63,7 @@ writing it in two places (manual check and scheduler) and rewriting both again.
 | D51 (2026-12-11) | Batch 4 (Phase 8) modelled on the public docker-status-page: `docker-compose.yml` + `docker-compose.dev.yml`, `release.yml` with per-platform builds, SonarQube Cloud job, Dependabot. The repository and its packages stay private until a release candidate, then become public; until then images are not signed (CLAUDE.md exceptions) and arm64 is built with QEMU (native arm64 runners once public). Email is optional: `EMAIL_ALERTS=on|off`, the `secrets/` directory is mounted instead of a Compose secret (which would require the file even without email), alerts are not queued while off. MVP criterion 1 stays "10–15 endpoints" | Owner decisions; mount instead of `COMPOSE_FILE` override chosen by the assistant (owner rejected the override) |
 | D52 (2026-12-11) | Settings page before `v1.0.0`: theme (system/light/dark), check interval, history retention, email on/off, sender, recipients and alert thresholds are set in the UI; a UI value overrides `.env`, `.env` is the default, every field shows its source and can be reset; "Send test email" is back as a button on that page. SMTP host, port, TLS and user stay in `.env`, the password in the secret file. `SMTP_TLS=none` is removed (no plain-text SMTP). The worker validates UI values with the startup loader, stores them in `ui_settings` (not `settings`: that name marks a legacy database) and publishes the effective values for web; the theme is applied by the server for every page, not kept in the browser. `SMTP_HOST` without sender or recipients is no longer a startup error (email off with a WARNING), so they can be set on the page; Compose passes empty values for the page's keys, so the page can tell `.env` from the default | Owner answers (option a, `none` forbidden, override with reset, test email button, theme/retention/interval now); storage, theme delivery and the relaxed SMTP check chosen by the assistant |
 | D53 (2026-12-13) | Main page: a checkbox per row and "select all" (shown rows) in the header; for the selection Check, Enable, Disable and Delete (with a confirmation listing the endpoints); a "Check all" button for every enabled endpoint. Checks are queued in the worker (in memory) and run in the background one per loop tick, so the UI does not wait for them; the table refreshes until each queued endpoint has a new result and then reports how many failed. Bulk requests carry at most 100 ids (4 KiB request files); the UI sends larger selections in chunks. The Subject column is removed (for a server certificate it repeats the host; it stays on the endpoint page and in the search); Issuer shows a short name (organization and common name, e.g. "Let's Encrypt R11") with the full DN in the tooltip. No "(required)" mark on Host and Port. Follow-up the same day: the selection bar is always shown with "Endpoints: N" and "Selected: M" on two lines at the buttons' height, the buttons appear with a selection, the header keeps only the last cycle time; the row button "Run" is renamed "Check"; "Send test email" works only while email alerts are on | Owner answers (bulk actions and Check all, Subject removed, short issuer, no required mark); in-memory queue, chunking and the short-name rule chosen by the assistant |
+| D54 (2026-12-13) | Log files move from host bind mounts (`./logs/web`, `./logs/worker`, D15) to named volumes `logs-web` and `logs-worker`; files, rotation and one volume per component stay, the `sudo install -d ... logs` step is gone. Logs are read with `docker compose logs` or `docker compose exec <service> tail /logs/...` | A clean start in a new directory failed: Docker created the missing `logs/` as root and UID 10001 could not write. `.gitkeep` directories would not help (a clone belongs to the host user, and a release install has no repository). Owner decision |
 | D29 (2026-12-08) | Basic target policy moves from Phase 4 into Phase 2 step 2c: ports `ALLOWED_PORTS` (443, 8443), loopback/link-local/multicast/reserved always denied, private ranges denied except `ALLOWED_PRIVATE_NETWORKS` (D23). DNS is resolved fresh on **every** check; the worker connects to the address it has just validated (no second lookup), so DNS changes are followed | Without it the worker would be an open SSRF proxy once it is the only component with network |
 | D24 (2026-12-08) | UI: friendly check errors (DNS, refused, timeout, TLS) instead of raw exceptions; app version above the endpoint count; `Last checked (UTC)` as `YYYY-MM-DD HH:MM:SS`; "Back to top" button on long lists | Owner feedback on the running legacy UI; kept in the Phase 2 UI |
 
@@ -568,6 +569,11 @@ Backup and restore (MVP criterion 6, D49):
 - [x] Owner's host: Settings page (save, reset, test email, theme, `.env` sources, log level,
       field errors) and the main page bulk actions (select, check, enable/disable, delete,
       Check all, short issuer, selection bar). Confirmed by the owner 2026-12-13.
+- [x] Log volumes (D54): `logs-web` and `logs-worker` named volumes instead of `./logs/*` bind
+      mounts. Verified: a throwaway stack from a new empty directory without any preparation
+      started healthy; `/logs` files owned by `app` (10001) in both containers; the worker log
+      kept the previous start after `--force-recreate`; volumes removed with `down -v`.
+- [ ] Owner's host: clean start from a new directory with the log volumes.
 - [ ] `v1.0.0-rc.1` (private): the pipeline end to end; pull on the owner's host.
 - [ ] Before each release tag: the owner rereads the documentation and READMEs.
 - [ ] Going public at a release candidate (`docs/releasing.md`), then a signed rc.
@@ -601,6 +607,11 @@ Backup and restore (MVP criterion 6, D49):
       by the worker with `str.format`-style substitution, no template engine and no code in
       templates), size limits, whether the test email uses the templates, and how alerts
       queued before a change are rendered (now: rendered when queued).
+- [ ] Log viewer in the UI (owner request 2026-12-13): recent lines of the worker and web logs
+      with a level filter and search, read-only. To decide before the work starts: the source
+      (web mounting the `logs-worker` volume read-only and reading the files, vs the worker
+      publishing recent events to the database; web never gets the Docker socket), how many
+      lines, masking (log lines are already masked) and whether access logs are shown.
 
 ## MVP criteria
 

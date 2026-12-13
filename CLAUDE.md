@@ -52,7 +52,7 @@ the docs, the code is the fact: report the difference, do not silently "fix" eit
 - State-changing requests require the `X-Requested-By` header; `TRUSTED_HOSTS` on every route.
 - Logging (architecture §11): web and worker write to rotated files in `/logs` **and** stdout;
   one writing process per file (Gunicorn `workers=1`, file handlers only in the worker process);
-  each component mounts only its own `./logs/<component>` directory.
+  each component mounts only its own log volume (`logs-<component>`).
 - Never log or return secrets. Mask secret-looking names and URL credentials.
 - `CERT_NONE` handshakes are for reading certificates only; trust status comes from a separate
   verifying handshake. Never present an unverified chain as verified.
@@ -96,7 +96,7 @@ docker compose config -q                              # without -q values (secre
 GIT_COMMIT=$(git rev-parse --short HEAD) docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 docker compose ps
 docker compose logs -f worker
-tail -f logs/worker/worker.log logs/web/app.log
+docker compose exec worker tail -f /logs/worker.log       # log files are in named volumes
 docker compose --profile tools run --rm sqlite        # read-only DB shell
 
 # isolation check (must fail)
@@ -128,3 +128,4 @@ docs/                     architecture, roadmap, configuration, development, rel
 | 2026-12-09 | "Never edit an applied migration" | Until `v1.0.0` (no production data) `001_initial.sql` is edited in place and the dev DB is deleted after schema changes (roadmap D35). From `v1.0.0` the rule applies in full | yes |
 | 2026-12-11 | Image signing (cosign) in releases | Keyless signing writes the repository name to Sigstore's public log; the repository is private until a release candidate. `release.yml` signs automatically once it is public (docs/releasing.md, Going public) | yes |
 | 2026-12-07 | GitHub rulesets / branch protection and Code scanning (SARIF upload) | GitHub Free does not provide them for private repos. Instead: SARIF as a workflow artifact, Trivy table in the job summary, merge to `main` only with green CI. Revisit if the plan or visibility changes | yes |
+| 2026-12-13 | Logs on a host bind mount `./logs/<component>` (D15) → a named volume per component (`logs-web`, `logs-worker`) | Docker creates a missing bind source as root, so a clean start failed for every user who skipped the `sudo install` step; named volumes get the image's owner (UID 10001) for any host user. Files, rotation and one volume per component stay | yes |

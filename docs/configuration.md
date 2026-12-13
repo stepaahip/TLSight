@@ -20,7 +20,7 @@ Rules:
 |---|---|---|
 | `DB_PATH` | `/data/app.db` | absolute path; web opens it read-only and never creates it |
 | `IPC_DIR` | `/ipc` | request/result files (architecture §5) |
-| `LOG_DIR` | `/logs` | must exist and be writable, otherwise the process exits |
+| `LOG_DIR` | `/logs` | the log volume's mount point; must exist and be writable, otherwise the process exits |
 | `LOG_LEVEL` | `INFO` | **Settings page** (web and worker together). `DEBUG`, `INFO`, `WARNING`, `ERROR`. A change on the page applies without a restart; lines written while a container starts use the `.env` value |
 | `LOG_MAX_BYTES` | `10485760` (10 MB) | rotation size, 64 KiB … 1 GiB |
 | `LOG_BACKUP_COUNT` | `5` | rotated files kept, 1 … 100 |
@@ -116,16 +116,13 @@ and an App Password in `secrets/smtp_password` (not the account password).
 | `GIT_COMMIT`, `BUILD_DATE` | empty | build arguments of `docker-compose.dev.yml` (local builds, `docs/development.md`) |
 | `COMPOSE_FILE` | unset | e.g. `docker-compose.yml:docker-compose.dev.yml` to build from a checkout by default |
 
-## Host preparation (once)
+## Host preparation
 
-Containers run as UID 10001 (edge: image user). Bind mounts keep host ownership, so the log
-directories (and the secret directory, if used) must belong to UID 10001; your group keeps read
-access (setgid on the directories), so logs are readable without sudo.
+Nothing to prepare for logs: they are in the named volumes `logs-web` and `logs-worker`, which
+Docker creates with the image's owner (UID 10001) for any host user (docs/operations.md, Logs).
 
-```bash
-# log directories: owner 10001, your group, new files inherit the group
-sudo install -d -o 10001 -g "$(id -g)" -m 2750 logs/web logs/worker
-```
+Containers run as UID 10001 (edge: image user). The only host path mounted into a container is
+`secrets/`, and bind mounts keep host ownership, so it must be readable by UID 10001.
 
 Only for email through a server that needs a login (`SMTP_USER`; Gmail: an App Password, not the
 account password). The password is not echoed and does not go into the shell history:

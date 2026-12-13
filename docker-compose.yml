@@ -5,8 +5,8 @@
 #   web ⇄ worker only through request files on the `ipc` volume.
 #
 # Released images from GitHub Container Registry; to build from a checkout instead, add
-# docker-compose.dev.yml (see that file). Before the first start (once, on the host):
-#   sudo install -d -o 10001 -g "$(id -g)" -m 2750 logs/web logs/worker
+# docker-compose.dev.yml (see that file). Logs: `docker compose logs`, or the rotated files in
+# the logs-web / logs-worker volumes (docs/operations.md); no host directories to prepare.
 # Email alerts are optional (docs/configuration.md): without SMTP_* nothing else is needed.
 # After changing .env: `docker compose up -d` (recreate), not `restart`.
 name: tlsight
@@ -48,7 +48,7 @@ services:
     volumes:
       - data:/data:ro
       - ipc:/ipc
-      - ./logs/web:/logs
+      - logs-web:/logs # web's own log volume (app.log, access.log)
     networks: [app]
     depends_on:
       worker:
@@ -82,7 +82,7 @@ services:
     volumes:
       - data:/data
       - ipc:/ipc
-      - ./logs/worker:/logs
+      - logs-worker:/logs # worker's own log volume (worker.log)
       # Optional SMTP password file secrets/smtp_password (only when SMTP_USER is set).
       # Docker creates an empty secrets/ when it is missing, so email stays optional.
       - ./secrets:/run/secrets:ro
@@ -114,6 +114,10 @@ networks:
     ipam:
       config: [{ subnet: "${EGRESS_SUBNET:-192.168.252.0/24}" }]
 
+# Named volumes take the owner of the image's directory (UID 10001) when Docker creates them,
+# so they work for any host user without sudo (roadmap D54).
 volumes:
   data:
   ipc:
+  logs-web:
+  logs-worker:
