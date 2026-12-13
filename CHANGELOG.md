@@ -45,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   configured" without `SMTP_HOST` and shows whether the password is set (never the password).
 - No host preparation and no sudo: logs and the SMTP password are in named volumes, and
   `docker compose run --rm smtp-password` stores the password (asked twice, not echoed).
+- Main page header: "Next cycle (UTC)" under "Last cycle (UTC)", or "Cycle running now";
+  `/api/endpoints` returns `worker.next_cycle_at`.
 - Main page without endpoints: the table says so ("No endpoints yet: add one above or import a
   CSV file") and the header shows "No checks yet" instead of the time of an empty cycle.
 - Main page: the Subject column is gone (it repeated the host; still on the endpoint page and

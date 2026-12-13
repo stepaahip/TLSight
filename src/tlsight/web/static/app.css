@@ -50,6 +50,7 @@ a { color: var(--primary); }
 
 .container { max-width: 1320px; margin: 0 auto; padding: 1.5rem .75rem; }
 .muted { color: var(--muted); }
+.header-stats { white-space: pre-line; }
 .small { font-size: .875rem; }
 
 .page-header { display: flex; align-items: center; justify-content: space-between;

@@ -481,6 +481,9 @@ Backup and restore (MVP criterion 6, D49):
 
 - [x] Main page header: `Endpoints: N · Last cycle (UTC): ...` under the title. Verified in
       headless Chrome.
+- [x] Main page header: "Next cycle (UTC): ..." on a second line under "Last cycle" (end of
+      the last cycle, or the worker start if later, plus the current interval; "Cycle running
+      now" during a cycle). `test_worker_status_has_the_next_cycle_time`; headless Chrome.
 - [x] Endpoint page: short explanations under Chains and "Verified to a trusted root" (only
       these two, as asked). Verified in headless Chrome.
 - [x] Copy buttons: main page next to the bold (used) address; endpoint page next to every

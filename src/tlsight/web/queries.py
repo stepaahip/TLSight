@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
-from tlsight.common.clock import days_left, from_iso, utc_now
+from tlsight.common.clock import days_left, from_iso, to_iso, utc_now
 from tlsight.common.masking import mask_secrets
 from tlsight.web import dn
 
@@ -87,7 +87,26 @@ def worker_status(conn: sqlite3.Connection, now: datetime | None = None) -> dict
     status["heartbeat_age_seconds"] = (
         int(((now or utc_now()) - from_iso(heartbeat)).total_seconds()) if heartbeat else None
     )
+    status["next_cycle_at"] = _next_cycle_at(status, settings(conn))
     return status
+
+
+def _next_cycle_at(status: dict[str, Any], published: dict[str, Any] | None) -> str | None:
+    """When the worker starts its next cycle: the end of the last cycle (or the worker start,
+    if later) plus the current interval, as the loop computes it. None while a cycle runs or
+    before the worker has reported its settings."""
+    finished = status.get("last_cycle_finished_at")
+    started = status.get("started_at")
+    if status.get("last_cycle_started_at") and not finished:
+        return None  # a cycle is running
+    try:
+        interval = int(((published or {}).get("values") or {})["CHECK_INTERVAL_SECONDS"]["value"])
+    except KeyError, TypeError, ValueError:
+        return None
+    base = max((t for t in (finished, started) if t), key=from_iso, default=None)
+    if base is None:
+        return None
+    return to_iso(from_iso(base) + timedelta(seconds=interval))
 
 
 _SETTINGS_SQL = "SELECT settings_json FROM worker_status WHERE id = 1"

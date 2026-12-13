@@ -25,6 +25,16 @@ let sortDir = localStorage.getItem("sortDir") === "desc" ? -1 : 1;
 
 // -- API -------------------------------------------------------------------------------
 
+// Two lines: the last cycle, then the next one (or that one is running now).
+function cycleText(w) {
+  if (!w) return "";
+  const lines = [];
+  if (w.last_cycle_finished_at) lines.push(`Last cycle (UTC): ${fmtTs(w.last_cycle_finished_at)}`);
+  if (w.last_cycle_started_at && !w.last_cycle_finished_at) lines.push("Cycle running now");
+  else if (w.next_cycle_at) lines.push(`Next cycle (UTC): ${fmtTs(w.next_cycle_at)}`);
+  return lines.join("\n");
+}
+
 async function loadEndpoints() {
   try {
     const r = await fetch("/api/endpoints", { cache: "no-store" });
@@ -40,8 +50,7 @@ async function loadEndpoints() {
     showWorkerHealth(w);
     // A cycle over no endpoints is not worth a time: say there are no checks yet.
     const checked = allEndpoints.some((ep) => ep.last_checked_at);
-    $("workerText").textContent = !checked ? "No checks yet"
-      : (w && w.last_cycle_finished_at ? `Last cycle (UTC): ${fmtTs(w.last_cycle_finished_at)}` : "");
+    $("workerText").textContent = !checked ? "No checks yet" : cycleText(w);
     render();
   } catch (e) {
     $("statusText").textContent = "cannot reach the server";

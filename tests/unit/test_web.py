@@ -873,3 +873,24 @@ def test_settings_page_without_smtp_password_shows_email_off(env, tmp_path):
     html = client.get("/settings").get_data(as_text=True)
     assert '<dd id="smtpPassword">set</dd>' in html
     assert 'id="emailNow">Email alerts are on</div>' in html
+
+
+def test_worker_status_has_the_next_cycle_time(env):
+    """Last cycle end (or the worker start, if later) plus the current interval, as the loop
+    computes it; None while a cycle runs or before the worker has published its settings."""
+    client, db, _ = env
+
+    assert client.get("/api/endpoints").json["worker"]["next_cycle_at"] is None  # no settings
+
+    _publish_settings(db, {"CHECK_INTERVAL_SECONDS": "3600"})
+    with connect_rw(db) as conn:
+        store.record_cycle(conn, "2026-12-10T05:00:00Z", None, None)
+    assert client.get("/api/endpoints").json["worker"]["next_cycle_at"] is None  # running
+
+    with connect_rw(db) as conn:
+        store.record_cycle(conn, "2026-12-10T05:00:00Z", "2026-12-10T05:10:00Z", 3)
+    assert client.get("/api/endpoints").json["worker"]["next_cycle_at"] == "2026-12-10T06:10:00Z"
+
+    with connect_rw(db) as conn:  # restarted after the cycle: the wait starts again
+        store.record_start(conn, "2026-12-10T05:30:00Z", "0.2.0-dev", None)
+    assert client.get("/api/endpoints").json["worker"]["next_cycle_at"] == "2026-12-10T06:30:00Z"
