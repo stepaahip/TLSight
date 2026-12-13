@@ -678,7 +678,9 @@ def test_settings_page_shows_values_sources_and_smtp(env):
     assert "<dt>TLS</dt><dd>starttls</dd>" in html
     assert '<dd id="emailState">on</dd>' in html
     assert 'id="testEmailBtn"' in html
-    assert "password" not in html.lower().replace("secrets/smtp_password", "")  # path only
+    # only the command that sets it, never a password value
+    text = html.lower().replace("password with <code>docker compose run --rm smtp-password", "")
+    assert "password" not in text
 
 
 def test_settings_page_before_worker_reports(env):

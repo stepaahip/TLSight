@@ -35,5 +35,8 @@ services:
       dockerfile: docker/worker.Dockerfile
       args: *build-args
 
+  smtp-password:
+    image: tlsight-worker:local
+
   sqlite:
     image: tlsight-web:local

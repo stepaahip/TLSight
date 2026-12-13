@@ -28,7 +28,7 @@ from tlsight.common.config import ConfigError, WorkerConfig, load_worker_config
 from tlsight.common.db import connect_rw
 from tlsight.common.logs import LogSetupError, log_startup, set_log_level, setup_logging
 from tlsight.common.version import BuildInfo, build_info
-from tlsight.worker import mailer, settings, store
+from tlsight.worker import mailer, secret, settings, store
 from tlsight.worker.migrate import MigrationError, backup, migrate, restore
 from tlsight.worker.requests import RequestProcessor
 from tlsight.worker.service import Worker
@@ -143,6 +143,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     commands.add_parser("backup", help="copy the database to <data>/backups/ (kept)")
     restore = commands.add_parser("restore", help="replace the database with a backup file")
     restore.add_argument("file", help="backup file, e.g. /data/backups/app-...-manual.db")
+    password = commands.add_parser(
+        "set-smtp-password", help="store the SMTP password (asked without echo, or from stdin)"
+    )
+    password.add_argument("--remove", action="store_true", help="delete the stored password")
     return parser.parse_args(argv)
 
 
@@ -176,6 +180,8 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as exc:
         print(f"ERROR {exc}", file=sys.stderr)
         return 2
+    if args.command == "set-smtp-password":
+        return secret.command(config.smtp.password_file, remove=args.remove)
     if args.command in ("backup", "restore"):
         return _backup_command(config, args.command, getattr(args, "file", None))
     # The lock comes before the log files: a second worker must not write to worker.log
@@ -243,7 +249,7 @@ def _run(env_config: WorkerConfig, env: Mapping[str, str], build: BuildInfo) -> 
         log.warning("event=config_warning %s", warning)
     log.info("event=email_alerts state=%s", config.email_alerts_state())
     if config.email_alerts and (problem := mailer.password_problem(config.smtp)):
-        # Found now, not at the first alert days later (e.g. secrets/ not readable by UID 10001)
+        # Found now, not at the first alert days later (e.g. the password was never set)
         log.warning("event=smtp_password_unusable error=%r", problem)
     log.info("event=worker_ready schema_version=%s", version)
 

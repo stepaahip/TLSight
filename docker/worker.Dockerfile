@@ -15,7 +15,7 @@ RUN apt-get update \
     && groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home --home-dir /nonexistent \
        --shell /usr/sbin/nologin app \
-    && install -d -o app -g app -m 0750 /data /ipc /logs
+    && install -d -o app -g app -m 0750 /data /ipc /logs /run/secrets
 
 COPY requirements/worker.txt /tmp/requirements.txt
 RUN pip install --require-hashes -r /tmp/requirements.txt \

@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answers `denied`).
 - Main page: the row button "Run" is now "Check", like the bulk action; the endpoint count
   moved from the header to the selection bar (the header keeps the last cycle time).
+- No host preparation and no sudo: logs and the SMTP password are in named volumes, and
+  `docker compose run --rm smtp-password` stores the password (asked twice, not echoed).
 - Main page without endpoints: the table says so ("No endpoints yet: add one above or import a
   CSV file") and the header shows "No checks yet" instead of the time of an empty cycle.
 - Main page: the Subject column is gone (it repeated the host; still on the endpoint page and
@@ -50,9 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Upgrade notes:
   - `docker-compose.yml` now pulls the released images; to keep building from a checkout put
     `COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml` into `.env`;
-  - the worker mounts the directory `secrets/` instead of a Compose secret, so it must be
-    readable by UID 10001: `sudo chown 10001:"$(id -g)" secrets && sudo chmod 2750 secrets`
-    (only if you use an SMTP password).
+  - the SMTP password moves from the host file `secrets/smtp_password` (a Compose secret
+    before) to the named volume `smtp-secret`: store it once with
+    `docker compose run --rm -T smtp-password < secrets/smtp_password` (or type it:
+    `docker compose run --rm smtp-password`), then `docker compose up -d` and delete
+    `secrets/` (`sudo rm -rf secrets`). Only if you use an SMTP password.
   - database migration `005` (Settings page) runs at the first start, after an automatic
     backup.
   - log files are in the named volumes `logs-web` and `logs-worker` instead of `./logs/web`

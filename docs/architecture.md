@@ -64,7 +64,7 @@ Starlette + Uvicorn would mean a rewrite without a security gain for this size.
 | `ports` | `127.0.0.1:${APP_PORT:-8080}:8080` | – | – |
 | `networks` | `frontend`, `app` | `app` (internal) | `egress` |
 | volumes | – | `data:/data:ro`, `ipc:/ipc`, `logs-web:/logs` | `data:/data`, `ipc:/ipc`, `logs-worker:/logs` |
-| secret files | – | – | `./secrets:/run/secrets:ro` (optional `smtp_password`) |
+| secret files | – | – | `smtp-secret:/run/secrets:ro` (optional `smtp_password`, written by the `smtp-password` tool) |
 | healthcheck | `GET /edge-health` (HAProxy `monitor-uri`, edge itself) | `GET /health` (Python `http.client`, `Host: localhost`) | heartbeat file age in `/tmp` (< 120 s) |
 | `depends_on` | web healthy | worker healthy (schema migrated) | – |
 
@@ -88,9 +88,8 @@ web re-resolved through Docker DNS after a recreate; logs to stdout only denied 
 errors (`option dontlog-normal`), web logs every request in `access.log`.
 
 `web` and `worker` share UID `10001` because they share the `ipc` volume. The only host
-directory mounted into a container is `./secrets` (worker, read-only), which must be readable
-by UID 10001: bind mounts keep host ownership (`docs/configuration.md`). Logs are in named
-volumes (§11).
+No host directory is mounted into any container: data, logs and the SMTP password are in
+named volumes, created by Docker with the image's owner (§10, §11).
 
 ## 5. Request-file protocol (web → worker)
 
@@ -353,9 +352,12 @@ switching emails on later never sends what happened while they were off.
 
 ## 10. Secrets and configuration
 
-- SMTP password from a secret file (`SMTP_PASSWORD_FILE=/run/secrets/smtp_password`; the host
-  directory `secrets/` is mounted read-only into the worker only, so it is optional: a Compose
-  `secrets:` entry would require the file even without email). Read by the worker only, when
+- SMTP password from a secret file (`SMTP_PASSWORD_FILE=/run/secrets/smtp_password`) in the
+  named volume `smtp-secret`, mounted read-only into the worker only (D55). It is written by a
+  one-off tool container (`docker compose run --rm smtp-password`: worker image, no network,
+  only this volume, read-write) that asks for it without echo and stores it with mode `0400`.
+  Optional: without email the volume stays empty (a Compose `secrets:` entry would require a
+  file, and a host directory would be created by Docker as root). Read by the worker only, when
   sending; its readability is checked at startup (`smtp_password_unusable`). It is not stored in the database, so `FERNET_KEY` is no longer needed.
   The legacy `settings` table (Fernet-encrypted password) does not exist in the new schema.
 - Other settings from environment variables, validated at startup (fail fast). SMTP host,

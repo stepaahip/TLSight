@@ -12,7 +12,7 @@ Rules:
   **all** invalid variables.
 - An empty value counts as unset (Compose `${VAR:-}` produces empty strings).
 - Less safe options are opt-in and logged as WARNING at startup.
-- Secrets are files (Docker secrets), never environment variables.
+- Secrets are files in a volume of the worker, never environment variables.
 
 ## Common (web and worker)
 
@@ -97,13 +97,13 @@ what happened meanwhile. The state is shown on the Settings and About pages and 
 | `SMTP_PORT` | `587` | |
 | `SMTP_TLS` | `starttls` | `starttls` (587) or `ssl` (465). There is no plain-text mode: `none` stops the worker with an error, and a server that does not offer STARTTLS is refused. The server certificate is always verified |
 | `SMTP_USER` | unset | login is skipped when unset (no password file needed); when set, the password file must be readable (WARNING `event=smtp_password_unusable` at startup otherwise) |
-| `SMTP_PASSWORD_FILE` | `/run/secrets/smtp_password` | `secrets/smtp_password` on the host, mounted read-only into the worker only; read when sending |
+| `SMTP_PASSWORD_FILE` | `/run/secrets/smtp_password` | in the `smtp-secret` volume, mounted read-only into the worker only; set with `docker compose run --rm smtp-password` (below); read when sending. Change it only outside Compose |
 | `SMTP_FROM` | unset | **Settings page**. Sender address; needed for email alerts |
 | `ALERT_TO` | unset | **Settings page**. Comma-separated recipients; needed for email alerts |
 | `SMTP_TIMEOUT_SECONDS` | `15` | |
 
 Gmail: `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_TLS=starttls`, `SMTP_USER=<address>`,
-and an App Password in `secrets/smtp_password` (not the account password).
+and an App Password (not the account password) stored with `docker compose run --rm smtp-password`.
 
 ## Compose only
 
@@ -118,23 +118,24 @@ and an App Password in `secrets/smtp_password` (not the account password).
 
 ## Host preparation
 
-Nothing to prepare for logs: they are in the named volumes `logs-web` and `logs-worker`, which
-Docker creates with the image's owner (UID 10001) for any host user (docs/operations.md, Logs).
+Nothing: no host directory is mounted into a container. Data, logs and the SMTP password are in
+named volumes (`data`, `logs-web`, `logs-worker`, `smtp-secret`), which Docker creates with the
+image's owner (UID 10001) for any host user, without sudo (roadmap D54, D55).
 
-Containers run as UID 10001 (edge: image user). The only host path mounted into a container is
-`secrets/`, and bind mounts keep host ownership, so it must be readable by UID 10001.
+### SMTP password
 
-Only for email through a server that needs a login (`SMTP_USER`; Gmail: an App Password, not the
-account password). The password is not echoed and does not go into the shell history:
+Only for a server that needs a login (`SMTP_USER`; Gmail: an App Password, not the account
+password). The password is asked twice and not echoed, so it goes neither to the screen nor to
+the shell history; it is stored in the `smtp-secret` volume (mode `0400`, UID 10001), which the
+worker mounts read-only:
 
 ```bash
-sudo install -d -o 10001 -g "$(id -g)" -m 2750 secrets   # sudo asks here, not while you type
-( umask 077; read -rsp 'SMTP password: ' p; printf '%s' "$p" | sudo tee secrets/smtp_password >/dev/null ); echo
-sudo chown 10001:"$(id -g)" secrets/smtp_password && sudo chmod 0440 secrets/smtp_password
-docker compose up -d --force-recreate worker
+docker compose run --rm smtp-password     # set or replace the password
+docker compose up -d worker               # the worker checks it at startup
 ```
 
-The whole `secrets/` directory is mounted read-only into the worker only. Without it Docker
-creates an empty `secrets/` owned by root at the first start; that is harmless (remove it with
-`rmdir secrets` before creating your own). To replace the password: repeat the last three
-commands.
+- From a file instead of the prompt (e.g. moving from the old `secrets/smtp_password`):
+  `docker compose run --rm -T smtp-password < secrets/smtp_password`, then delete the file.
+- Remove it: `docker compose run --rm smtp-password --remove`.
+- The tool container has no network and only this volume; the password is never printed or
+  logged. It is deleted with the volume (`docker compose down -v`).
