@@ -107,9 +107,15 @@ def test_describe_sources_and_reset_values():
         "env_value": "43200",
         "env_source": "default",
     }
-    assert d["smtp"] == {"host": "smtp.example.test", "port": 587, "tls": "starttls", "user": None}
+    assert d["smtp"] == {
+        "host": "smtp.example.test",
+        "port": 587,
+        "tls": "starttls",
+        "user": None,
+        "password_set": True,
+    }
     assert d["email_alerts"] == "on"
-    assert "password" not in json.dumps(d).lower()
+    assert "password" not in json.dumps(d).lower().replace('"password_set"', "")  # flag only
 
 
 # -- set_settings request -----------------------------------------------------------------------

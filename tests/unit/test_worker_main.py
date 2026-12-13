@@ -377,6 +377,7 @@ def test_unusable_smtp_password_file_is_reported_at_startup(monkeypatch, tmp_pat
     finally:
         _close_log_handlers()
     log_text = (tmp_path / "logs" / "worker.log").read_text()
-    assert "event=email_alerts state=on" in log_text
+    # without a password email stays off, and the log says why (roadmap D55)
+    assert "event=email_alerts state=off reason=SMTP_password_not_set" in log_text
     assert "WARNING tlsight.worker event=smtp_password_unusable" in log_text
     assert "No such file or directory" in log_text

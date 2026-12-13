@@ -248,8 +248,9 @@ def _run(env_config: WorkerConfig, env: Mapping[str, str], build: BuildInfo) -> 
     for warning in config.startup_warnings():
         log.warning("event=config_warning %s", warning)
     log.info("event=email_alerts state=%s", config.email_alerts_state())
-    if config.email_alerts and (problem := mailer.password_problem(config.smtp)):
-        # Found now, not at the first alert days later (e.g. the password was never set)
+    if config.email_alerts_state() == "off reason=SMTP_password_not_set":
+        # Why, without the password: missing, empty or not readable by UID 10001
+        problem = mailer.password_problem(config.smtp)
         log.warning("event=smtp_password_unusable error=%r", problem)
     log.info("event=worker_ready schema_version=%s", version)
 

@@ -642,7 +642,7 @@ def _publish_settings(db, overrides, env=None):
     from tlsight.common.config import load_worker_config
     from tlsight.worker import settings
 
-    env = {"SMTP_HOST": "smtp.example.test", "SMTP_USER": "me@example.test", **(env or {})}
+    env = {"SMTP_HOST": "smtp.example.test", **(env or {})}
     env |= {"SMTP_FROM": "m@example.test", "ALERT_TO": "a@example.test"}
     config = settings.build(env, overrides)
     description = settings.describe(env, load_worker_config(env), config, overrides)
@@ -737,7 +737,9 @@ def test_settings_end_to_end(env, tmp_path):
     assert (result["status"], result["data"]) == ("ok", {"changed": ["CHECK_RETENTION_DAYS"]})
     html = client.get("/settings").get_data(as_text=True)
     assert re.search(r'id="set-CHECK_RETENTION_DAYS"[^>]*value="30"', html)
-    assert '<dd id="emailState">off: SMTP_HOST is not set in .env</dd>' in html
+    assert 'id="emailNow">Email alerts are off: SMTP_HOST is not set in .env</div>' in html
+    assert 'id="smtpNotConfigured"' in html
+    assert 'id="smtpFacts"' not in html
 
 
 def test_settings_page_has_logging_and_error_places(env):
@@ -825,7 +827,7 @@ def test_test_email_button_is_disabled_while_email_alerts_are_off(env):
     html = client.get("/settings").get_data(as_text=True)
 
     assert '<button type="button" class="btn btn-outline" id="testEmailBtn" disabled>' in html
-    assert "Email alerts are off: switch them on and save first." in html
+    assert "Not available: email alerts are off: switched off above." in html
 
     _publish_settings(db, {})
     html = client.get("/settings").get_data(as_text=True)
@@ -844,3 +846,30 @@ def test_index_counts_stay_in_the_selection_bar(env):
     assert "Selected: 0" in bar
     assert 'id="bulkCheck" hidden' in bar
     assert '<div class="muted small header-stats" id="workerText"></div>' in html
+
+
+def test_settings_page_without_smtp_password_shows_email_off(env, tmp_path):
+    client, db, _ = env
+    _publish_settings(
+        db,
+        {},
+        env={"SMTP_USER": "me@example.test", "SMTP_PASSWORD_FILE": str(tmp_path / "none")},
+    )
+
+    html = client.get("/settings").get_data(as_text=True)
+
+    # the switch stays "on", but the page says email is off and why (roadmap D55)
+    assert '<option value="on" selected>on</option>' in html
+    assert 'class="small email-now email-off" id="emailNow">Email alerts are off: SMTP_USER' in html
+    assert '<dd id="smtpPassword">not set</dd>' in html
+    assert 'id="testEmailBtn" disabled' in html
+
+    (tmp_path / "pw").write_text("secret")
+    _publish_settings(
+        db,
+        {},
+        env={"SMTP_USER": "me@example.test", "SMTP_PASSWORD_FILE": str(tmp_path / "pw")},
+    )
+    html = client.get("/settings").get_data(as_text=True)
+    assert '<dd id="smtpPassword">set</dd>' in html
+    assert 'id="emailNow">Email alerts are on</div>' in html

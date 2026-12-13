@@ -82,7 +82,8 @@ Variables marked **Settings page** can also be set in the UI (next section).
 
 ### Email alerts (optional)
 
-Email alerts are off until `SMTP_HOST`, `SMTP_FROM` and `ALERT_TO` are set; nothing else is
+Email alerts are off until `SMTP_HOST`, `SMTP_FROM` and `ALERT_TO` are set (and, with
+`SMTP_USER`, the password); nothing else is
 needed to run TLSight without them. `SMTP_HOST` goes to `.env`; the sender, the recipients and
 the on/off switch may be set there or on the Settings page. With `SMTP_HOST` but without a
 sender or recipients the worker starts with email off and a WARNING. While email is off,
@@ -92,11 +93,11 @@ what happened meanwhile. The state is shown on the Settings and About pages and 
 
 | Variable | Default | Notes |
 |---|---|---|
-| `EMAIL_ALERTS` | `on` | **Settings page**. `off` pauses alert emails and keeps the SMTP settings; the test email is refused while alerts are off |
+| `EMAIL_ALERTS` | `on` | **Settings page** ("Email alerts switch"). A switch only: emails are sent when it is `on` **and** SMTP is complete (host, sender, recipients and, with `SMTP_USER`, the password); the page shows the resulting state next to it. `off` pauses alert emails and keeps the SMTP settings; the test email is refused while alerts are off |
 | `SMTP_HOST` | unset | unset → no alert emails (INFO `event=email_alerts state=off` at startup) |
 | `SMTP_PORT` | `587` | |
 | `SMTP_TLS` | `starttls` | `starttls` (587) or `ssl` (465). There is no plain-text mode: `none` stops the worker with an error, and a server that does not offer STARTTLS is refused. The server certificate is always verified |
-| `SMTP_USER` | unset | login is skipped when unset (no password file needed); when set, the password file must be readable (WARNING `event=smtp_password_unusable` at startup otherwise) |
+| `SMTP_USER` | unset | login is skipped when unset (no password needed); when set, email alerts stay **off** until the password is stored (`state=off reason=SMTP_password_not_set` and WARNING `event=smtp_password_unusable` with the cause at startup) |
 | `SMTP_PASSWORD_FILE` | `/run/secrets/smtp_password` | in the `smtp-secret` volume, mounted read-only into the worker only; set with `docker compose run --rm smtp-password` (below); read when sending. Change it only outside Compose |
 | `SMTP_FROM` | unset | **Settings page**. Sender address; needed for email alerts |
 | `ALERT_TO` | unset | **Settings page**. Comma-separated recipients; needed for email alerts |

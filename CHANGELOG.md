@@ -39,6 +39,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answers `denied`).
 - Main page: the row button "Run" is now "Check", like the bulk action; the endpoint count
   moved from the header to the selection bar (the header keeps the last cycle time).
+- Email alerts are off while `SMTP_USER` is set but no password is stored (was: on, failing at
+  the first alert). The Settings page calls the on/off field "Email alerts switch", shows the
+  resulting state next to it and the reason next to the test email button, says "Not
+  configured" without `SMTP_HOST` and shows whether the password is set (never the password).
 - No host preparation and no sudo: logs and the SMTP password are in named volumes, and
   `docker compose run --rm smtp-password` stores the password (asked twice, not echoed).
 - Main page without endpoints: the table says so ("No endpoints yet: add one above or import a
