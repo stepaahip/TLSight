@@ -247,7 +247,7 @@ function connectIpNode() {
   }
   const input = el("input", { id: "ipEdit", class: "input input-sm ip-edit", value: endpoint.connect_ip,
     maxlength: "45", "aria-label": "Connect IP", placeholder: "empty: resolve by DNS" });
-  const form = el("form", { class: "inline-form", onsubmit: (event) => { event.preventDefault(); saveConnectIp(input.value.trim()); } },
+  const form = el("form", { class: "inline-form", onsubmit: (event) => { event.preventDefault(); runAsync(saveConnectIp(input.value.trim())); } },
     input, " ",
     el("button", { type: "submit", class: "btn btn-primary btn-sm", id: "ipSaveBtn" }, "Save"), " ",
     el("button", { type: "button", class: "btn btn-outline btn-sm",
@@ -330,7 +330,7 @@ $("caUploadBtn").addEventListener("click", () => $("caFile").click());
 $("caFile").addEventListener("change", (event) => {
   const file = event.target.files[0];
   event.target.value = "";
-  if (file) uploadCa(file);
+  if (file) runAsync(uploadCa(file));
 });
 $("caRemoveBtn").addEventListener("click", removeCa);
-loadCheck(null).then(() => loadHistory(false));
+runAsync(loadCheck(null).then(() => loadHistory(false)));

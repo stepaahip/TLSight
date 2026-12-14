@@ -164,7 +164,7 @@ if (form) {
       showMessage("Nothing changed");
       return;
     }
-    save(values, "saving…");
+    runAsync(save(values, "saving…"));
   });
 
   for (const btn of document.querySelectorAll(".reset-btn")) {

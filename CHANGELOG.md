@@ -50,6 +50,8 @@ First public release.
   handshake.
 - SMTP only over TLS with a verified server certificate. The password is stored in a volume
   that only the worker can read, never in an environment variable.
+- Values from the request (client address, path) are escaped in the access log, so a request
+  cannot forge or split log lines.
 - Protection against DNS rebinding and cross-site requests: a `Host` allow list and a required
   `X-Requested-By` header on every change. Content Security Policy without inline code.
 - Hardened containers: non-root user, read-only root filesystem, all capabilities dropped,

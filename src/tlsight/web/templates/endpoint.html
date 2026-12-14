@@ -12,7 +12,7 @@
 <body>
 <main class="container" id="page" data-endpoint-id="{{ endpoint_id }}">
   <header class="page-header">
-    <h1><a href="/" class="brand" title="TLSight: TLS certificate expiry and trust monitor"><img src="{{ url_for('static', filename='logo.svg') }}" alt="TLSight" width="217" height="72"></a></h1>
+    <h1><a href="/" class="brand" title="TLSight: TLS certificate expiry and trust monitor"><img src="{{ url_for('static', filename='logo.svg') }}" alt="" width="217" height="72"><span class="visually-hidden">TLSight</span></a></h1>
     <div class="header-side">
       <div class="muted small">{{ app_version }}</div>
     </div>
@@ -38,7 +38,7 @@
       it <strong>only</strong>.</p>
     <div id="caList"></div>
     <div class="file-actions">
-      <input type="file" id="caFile" accept=".pem,.crt,.cer,.der" hidden>
+      <input type="file" id="caFile" aria-label="Custom CA file" accept=".pem,.crt,.cer,.der" hidden>
       <button type="button" class="btn btn-outline btn-sm" id="caUploadBtn">Upload CA</button>
       <button type="button" class="btn btn-danger btn-sm" id="caRemoveBtn" hidden>Remove CA</button>
     </div>

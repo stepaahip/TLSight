@@ -81,6 +81,12 @@ function showMessage(text, isError = false) {
 }
 $("messageClose").addEventListener("click", hideMessage);
 
+// Starts an async action from an event handler or a timer. An unexpected failure is shown
+// instead of being lost as an unhandled promise rejection.
+function runAsync(promise) {
+  promise.catch((e) => showMessage(`Unexpected error: ${e?.message || e}`, true));
+}
+
 // Distinguished names have no spaces after commas; allow a line break after each comma.
 function dnNode(text) {
   const span = el("span", { class: "dn" });
