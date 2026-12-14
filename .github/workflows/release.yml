@@ -316,7 +316,7 @@ jobs:
             echo "$DIGESTS"
             if [[ "$SIGNED" == true ]]; then
               echo
-              echo "The images are signed with cosign. Verify a signature:"
+              echo "The images are signed with cosign. Verify a signature (cosign 3 or newer):"
               echo
               echo '```bash'
               echo "cosign verify $IMAGE_PREFIX/web:$VERSION \\"
