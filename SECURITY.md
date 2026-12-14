@@ -12,13 +12,12 @@ the impact. Do not include real credentials.
 
 ## Supported versions
 
-Only the latest release receives fixes. Before `v1.0.0` the project is under restructuring
-(see [docs/roadmap.md](docs/roadmap.md)).
+Only the latest release receives fixes.
 
 ## Security model
 
 The service opens TLS connections to hosts supplied by users and holds SMTP credentials. The
-target design ([docs/architecture.md](docs/architecture.md)) separates privileges:
+design ([docs/architecture.md](docs/architecture.md)) separates privileges:
 
 - **worker** is the only component with outbound network, database write access and the SMTP
   secret; it validates every request and applies a target policy (SSRF control) on every check.
@@ -38,15 +37,20 @@ not pass secrets there). Uploaded custom CA files are parsed only by the worker 
 and must contain 1–5 CA or self-signed certificates; an endpoint with a custom CA is verified
 against it only, so a CA uploaded for one endpoint never affects another.
 
-## Known limitations (current state, v0.3.x)
+## Known limitations
 
 - **No authentication.** The UI and API are published on `127.0.0.1` only. Do not expose them to
   a network until TLS and authentication on `edge` exist (roadmap Phase 9).
 - edge is attached to a non-internal network because Docker cannot publish a port otherwise;
   HAProxy makes no outbound connections.
-- Images are built locally; signed, published images come with Phase 8.
+- The SMTP password is a plain file in the `smtp-secret` volume (mode `0400`, read-only in the
+  worker): anyone with root or Docker access on the host can read it. Use an app password
+  limited to sending mail.
+- Images are signed with cosign (keyless) only from the first release after the repository is
+  public; earlier images are not signed.
 
 ## Handling secrets
 
 Never commit `.env`, `secrets/`, databases or logs (enforced by `.gitignore`, checked by
-gitleaks in CI from Phase 1). Logs and API responses must not contain secrets.
+gitleaks in CI). The SMTP password is never an environment variable: it is stored with
+`docker compose run --rm smtp-password` (docs/configuration.md). Logs and API responses must not contain secrets.

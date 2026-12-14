@@ -26,7 +26,7 @@ Endpoint labels: `endpoint_id`, `host`, `port`, `connect_ip` (`""` when the endp
 | `ssl_check_last_timestamp_seconds` | gauge | endpoint | time of the last check, Unix time |
 | `tlsight_endpoints` | gauge | `state` = `enabled` / `disabled` | number of endpoints |
 | `tlsight_alerts` | gauge | `status` = `pending` / `sent` / `failed` | alert emails in the database (deleted with their endpoint) |
-| `tlsight_email_alerts_enabled` | gauge | – | `1` when the worker sends alert emails (switched on, `.env` or the Settings page, and SMTP host, sender and recipients set), `0` when not; absent until the worker reports |
+| `tlsight_email_alerts_enabled` | gauge | – | `1` when the worker sends alert emails (switched on, `.env` or the Settings page, and SMTP host, sender, recipients and, with `SMTP_USER`, the password set), `0` when not; absent until the worker reports |
 | `tlsight_worker_heartbeat_timestamp_seconds` | gauge | – | last worker heartbeat (every 30 s), Unix time |
 | `tlsight_worker_last_cycle_timestamp_seconds` | gauge | – | end of the last completed check cycle, Unix time |
 | `tlsight_build_info` | gauge | `component` = `web` / `worker`, `version`, `commit` | `1`; the worker series comes from its last start |

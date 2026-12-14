@@ -82,9 +82,9 @@ Variables marked **Settings page** can also be set in the UI (next section).
 
 ### Email alerts (optional)
 
-Email alerts are off until `SMTP_HOST`, `SMTP_FROM` and `ALERT_TO` are set (and, with
-`SMTP_USER`, the password); nothing else is
-needed to run TLSight without them. `SMTP_HOST` goes to `.env`; the sender, the recipients and
+Email alerts are off by default. They are sent once they are switched on (`EMAIL_ALERTS`) and
+`SMTP_HOST`, `SMTP_FROM` and `ALERT_TO` are set (and, with `SMTP_USER`, the password); nothing
+else is needed to run TLSight without them. `SMTP_HOST` goes to `.env`; the sender, the recipients and
 the on/off switch may be set there or on the Settings page. With `SMTP_HOST` but without a
 sender or recipients the worker starts with email off and a WARNING. While email is off,
 alerts are not queued (INFO `event=alert_skipped`), and switching it on later does not send

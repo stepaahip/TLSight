@@ -86,8 +86,8 @@ docker compose up -d
 ```
 
 A backup from an older version is migrated when the worker starts (with the usual
-pre-migration copy); a backup from a newer version is refused. Files that are not an
-tlsight database, or are damaged, are refused and nothing is changed.
+pre-migration copy); a backup from a newer version is refused. Files that are not a
+TLSight database, or are damaged, are refused and nothing is changed.
 
 ## Upgrade from `ssl-monitor` (rename to TLSight, v0.4.0)
 

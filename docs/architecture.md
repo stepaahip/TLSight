@@ -1,7 +1,7 @@
 # Architecture
 
-Target design. Parts not yet implemented are marked in [roadmap.md](roadmap.md); the code as it
-was before the restructuring is described in [legacy-notes.md](legacy-notes.md). Where this
+Design of TLSight 1.0. Planned work is in [roadmap.md](roadmap.md); the code as it was before
+the restructuring is described in [legacy-notes.md](legacy-notes.md). Where this
 document and the code disagree, the code is the fact; fix the document or open a roadmap item.
 
 ## 1. Scope
@@ -29,7 +29,7 @@ Main risks:
 |---|---|---|---|---|---|
 | `edge` | `tlsight-edge` (HAProxy, official Alpine base) | Only published port (`127.0.0.1:8080` by default, `APP_PORT`); timeouts; security headers; later TLS and auth | `frontend` (bridge) + `app` (internal) | none | none (later: auth config) |
 | `web` | `tlsight-web` (Flask + Gunicorn `gthread`) | UI, read API, `/metrics`, `/health`; writes request files | `app` (internal, no internet) | DB read-only; `ipc` rw | none |
-| `worker` | `tlsight-worker` (plain Python process) | Scheduler loop, TLS checks, X.509 parsing, alerts, SMTP, DB migrations, request processing | `egress` (bridge, outbound only, no published ports) | DB read-write (only writer); `ipc` rw | SMTP password (Docker secret file) |
+| `worker` | `tlsight-worker` (plain Python process) | Scheduler loop, TLS checks, X.509 parsing, alerts, SMTP, DB migrations, request processing | `egress` (bridge, outbound only, no published ports) | DB read-write (only writer); `ipc` rw | SMTP password (file in the `smtp-secret` volume, read-only) |
 
 Two Python images instead of one: `web` does not need `cryptography` or network code, `worker`
 does not need Flask or Gunicorn. Each image contains only its own dependencies.
@@ -87,8 +87,7 @@ requests per 10 s per client (`429`), `X-Forwarded-For` replaced, `Server` heade
 web re-resolved through Docker DNS after a recreate; logs to stdout only denied requests and
 errors (`option dontlog-normal`), web logs every request in `access.log`.
 
-`web` and `worker` share UID `10001` because they share the `ipc` volume. The only host
-No host directory is mounted into any container: data, logs and the SMTP password are in
+`web` and `worker` share UID `10001` because they share the `ipc` volume. No host directory is mounted into any container: data, logs and the SMTP password are in
 named volumes, created by Docker with the image's owner (§10, §11).
 
 ## 5. Request-file protocol (web → worker)
@@ -283,10 +282,10 @@ not part of CSV import/export.
 Unknown values are `null`, never `0` or `""`. An empty `presented_chain` only means the server
 sent the leaf alone; it is not proof that intermediates are missing from anything else.
 
-## 8. Data model (target)
+## 8. Data model
 
 SQLite, `PRAGMA foreign_keys=ON`, `busy_timeout` 2000 ms. Versioned migrations in
-`worker/migrations/NNN_name.sql` (until `v1.0.0` only `001_initial`, edited in place, D35) (numbered without gaps), table
+`worker/migrations/NNN_name.sql` (numbered without gaps; `001`–`005` so far, D46), table
 `schema_migrations(version, name, checksum, applied_at)`; an applied migration whose file changed
 is refused. Before applying pending migrations to a non-empty DB the worker writes a backup with
 the SQLite backup API to `/data/backups/` and keeps the last 5. Timestamps are UTC text
@@ -322,7 +321,7 @@ States: `ok` → `expiring(threshold)` → `expired`; `error` after `ALERT_ERROR
 (default 3) consecutive failed checks.
 
 Email is optional: alerts are queued only while the worker sends alert emails
-(`EMAIL_ALERTS=on` and SMTP set; reported in `worker_status.email_alerts`, migration 004).
+(`EMAIL_ALERTS=on`, off by default, and SMTP complete; reported in `worker_status.email_alerts`, migration 004).
 Otherwise the state machine still advances and the event is logged as `alert_skipped`, so
 switching emails on later never sends what happened while they were off.
 
@@ -423,7 +422,7 @@ Kept so that solved problems are not re-solved.
 | Scheduler restarted with Gunicorn worker | Scheduler lived inside the worker lifecycle | Separate scheduler process/container (now `worker`) |
 | No scheduler INFO logs | Flask logger did not reach stdout | Explicit logging config |
 | Interval 300 instead of 60 | Compose interpolation `${VAR:-60}` took a value from shell/`.env`; container not recreated | Check `docker compose config`; recreate after env changes |
-| Web did not start: `/logs/gunicorn-error.log` not writable | Missing log directory | Now: host directories prepared with owner 10001; startup fails fast with a clear error if not writable |
+| Web did not start: `/logs/gunicorn-error.log` not writable | Missing log directory | Now: named log volumes owned by 10001 (D54); startup fails fast with a clear error if not writable |
 | Scheduler crash loop `FERNET_KEY is not set` | Encryption without a key | Now: SMTP password as a secret file; Fernet removed |
 | Gaps in row numbers after delete | UI showed DB primary key | Presentation index, IDs unchanged |
 | `cryptography` deprecation warning | Naive datetime properties | `not_valid_after_utc` / `not_valid_before_utc` |
