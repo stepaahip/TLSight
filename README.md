@@ -30,25 +30,6 @@ certificates? Then TLSight is made for you.
 - Settings page for the theme, check interval, history retention, email alerts and log level.
 - Prometheus metrics at `/metrics`.
 
-## Architecture
-
-```text
-browser ──► 127.0.0.1:8080 ──► edge (HAProxy) ──► web (Flask, read-only DB, no internet)
-                                                      │ request files (shared volume)
-                                                      ▼
-                                              worker (only DB writer, TLS checks, SMTP)
-                                                      │
-                                                      └──► internet: endpoints, SMTP server
-```
-
-- **web** shows the data and accepts actions, but it cannot write to the database or reach the
-  internet. Every action becomes a request file that the worker validates.
-- **worker** is the only component with database write access, outbound network and the SMTP
-  password.
-- **edge** is the only published port.
-
-Details: [docs/architecture.md](docs/architecture.md).
-
 ## Quick start
 
 Requirements: Docker with Compose v2. The images (amd64, arm64) come from GitHub Container
@@ -69,6 +50,25 @@ Open <http://127.0.0.1:8080> and add the first endpoint.
 Email alerts are off by default. To send them, set the SMTP server in `.env`, store the
 password with `docker compose run --rm smtp-password` and switch alerts on in **Settings**
 ([configuration](docs/configuration.md#email-alerts)).
+
+## Architecture
+
+```text
+browser ──► 127.0.0.1:8080 ──► edge (HAProxy) ──► web (Flask, read-only DB, no internet)
+                                                      │ request files (shared volume)
+                                                      ▼
+                                              worker (only DB writer, TLS checks, SMTP)
+                                                      │
+                                                      └──► internet: endpoints, SMTP server
+```
+
+- **web** shows the data and accepts actions, but it cannot write to the database or reach the
+  internet. Every action becomes a request file that the worker validates.
+- **worker** is the only component with database write access, outbound network and the SMTP
+  password.
+- **edge** is the only published port.
+
+Details: [docs/architecture.md](docs/architecture.md).
 
 ## Documentation
 
