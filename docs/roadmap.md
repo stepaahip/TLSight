@@ -31,7 +31,7 @@ What each release delivers and what is planned next. Changes in detail are in
 - [x] Release candidate `v1.0.0-rc.1`.
 - [x] Public repository: protected `main` (merge only with green CI), private vulnerability
   reporting, SonarQube Cloud quality gate.
-- [ ] Release candidate `v1.0.0-rc.2`: images signed with cosign and built natively for arm64,
+- [x] Release candidate `v1.0.0-rc.2`: images signed with cosign and built natively for arm64,
   Trivy results in the Security tab.
 - [ ] `v1.0.0`.
 
