@@ -24,9 +24,11 @@ moved.
 
 ## Verifying an image
 
+The signatures use the Sigstore bundle format, so cosign 3 or newer is needed:
+
 ```bash
 cosign verify ghcr.io/stepaahip/tlsight/web:X.Y.Z \
-  --certificate-identity-regexp '^https://github.com/stepaahip/tlsight/.github/workflows/release.yml@refs/tags/v' \
+  --certificate-identity-regexp '(?i)^https://github.com/stepaahip/tlsight/.github/workflows/release.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 

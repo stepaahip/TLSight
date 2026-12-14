@@ -173,10 +173,13 @@ jobs:
           mkdir -p scan
           docker save "tlsight-${{ matrix.image }}:ci" -o scan/image.tar
 
+      # The Security tab gets what can be acted on: HIGH and CRITICAL with a fix, the same as
+      # the gate below. Findings without a fix in the base image are not listed there.
       - name: Trivy SARIF
         run: |
           docker run --rm -v "$PWD":/src -w /src "$TRIVY_IMAGE" \
             image --input scan/image.tar --ignorefile .trivyignore \
+            --severity HIGH,CRITICAL --ignore-unfixed \
             --format sarif --output scan/trivy.sarif
 
       - name: Trivy table (job summary) and gate on HIGH/CRITICAL
@@ -194,8 +197,8 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           exit $status
 
-      # Code scanning is not available for a private repository on GitHub Free (CLAUDE.md
-      # exceptions): the SARIF file is kept as an artifact, and uploaded once it is public.
+      # Code scanning needs a public repository on GitHub Free. The SARIF file is also kept as
+      # an artifact.
       - name: Upload to the Security tab
         if: >-
           always() && github.event.repository.visibility == 'public'
