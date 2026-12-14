@@ -99,7 +99,7 @@ def test_docker_subnets_and_endpoint_limit():
         "192.168.252.0/24",
     ]
     assert default.max_endpoints == 1000
-    # the owner's internal networks do not overlap the default Compose subnets.
+    # Typical internal networks do not overlap the default Compose subnets.
     owner = load_worker_config({"ALLOWED_PRIVATE_NETWORKS": "10.29.0.0/16,10.30.0.0/16"})
     assert len(owner.allowed_private_networks) == 2
 
