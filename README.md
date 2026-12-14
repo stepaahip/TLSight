@@ -8,6 +8,9 @@ A small self-hosted service that watches the TLS certificates of a handful of en
 (designed for 10–15), shows their details and sends email alerts before
 they expire. It also exports Prometheus metrics.
 
+No monitoring system, but you still need to know what is going on with your TLS
+certificates? Then TLSight is made for you.
+
 > **No authentication yet.** The UI is published on `127.0.0.1` only. Do not expose it to a
 > network until authentication is added (see the [roadmap](docs/roadmap.md)).
 
