@@ -63,7 +63,7 @@ def test_thresholds_fire_once_each_in_order():
 
 
 def test_missed_day_still_alerts_crossing():
-    """D16: no check on day 30 (service down): day 25 still alerts the 30 threshold."""
+    """No check on day 30 (service down): day 25 still alerts the 30 threshold."""
     _, events = run(ok(40), ok(25))
 
     assert events == [None, "expiring:30"]
@@ -76,7 +76,7 @@ def test_several_thresholds_crossed_at_once_alert_the_lowest():
 
 
 def test_expired_once():
-    """D20: one email when expired, no reminders."""
+    """One email when expired, no reminders."""
     state, events = run(ok(3), ok(-1), ok(-2), ok(-30))
 
     assert events == ["expiring:7", "expired", None, None]
@@ -103,7 +103,7 @@ def test_renewal_with_short_new_certificate_alerts_again():
 
 
 def test_error_state_after_three_failures_sends_no_email():
-    """D45: only certificate expiry is emailed; the error state is shown in the UI."""
+    """Only certificate expiry is emailed; the error state is shown in the UI."""
     state, events = run(ok(90), FAIL, FAIL, FAIL, FAIL, FAIL)
 
     assert events == [None, None, None, None, None, None]

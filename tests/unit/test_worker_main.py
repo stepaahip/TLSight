@@ -18,7 +18,7 @@ class FakeWorker:
         self.cycles = 0
         self.deliveries = 0
         self.unchecked = 0  # how many calls of check_unchecked() still find work
-        self.queued = 0  # how many calls of check_queued() still find work (D53)
+        self.queued = 0  # how many calls of check_queued() still find work
 
     def delete_old_checks(self):
         self.retentions = getattr(self, "retentions", 0) + 1
@@ -260,7 +260,7 @@ def test_cycle_keeps_heartbeat_between_endpoints(db, tmp_path):
     assert len(requests) == 2
 
 
-# --- backup and restore commands (roadmap D49) ------------------------------------------
+# --- backup and restore commands ------------------------------------------
 
 
 def _db_env(monkeypatch, tmp_path):
@@ -378,7 +378,7 @@ def test_unusable_smtp_password_file_is_reported_at_startup(monkeypatch, tmp_pat
     finally:
         _close_log_handlers()
     log_text = (tmp_path / "logs" / "worker.log").read_text()
-    # without a password email stays off, and the log says why (roadmap D55)
+    # without a password email stays off, and the log says why
     assert "event=email_alerts state=off reason=SMTP_password_not_set" in log_text
     assert "WARNING tlsight.worker event=smtp_password_unusable" in log_text
     assert "No such file or directory" in log_text

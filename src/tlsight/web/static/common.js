@@ -91,12 +91,12 @@ function dnNode(text) {
   return span;
 }
 
-// "2026-12-08T02:28:33Z" → "2026-12-08 02:28:33" (UTC, D24)
+// "2026-12-08T02:28:33Z" → "2026-12-08 02:28:33" (UTC)
 function fmtTs(iso) {
   return iso ? iso.replace("T", " ").replace("Z", "") : "";
 }
 
-// Worker heartbeat (D46, Phase 7): a warning when the worker has been silent too long.
+// Worker heartbeat: a warning when the worker has been silent too long.
 const HEARTBEAT_STALE_SECONDS = 180;
 
 function showWorkerHealth(worker) {
@@ -113,11 +113,11 @@ function showWorkerHealth(worker) {
   }
 }
 
-// -- worker requests (architecture §5) -------------------------------------------------
+// -- worker requests (architecture, "Request files") -------------------------------------------------
 
 const HEADERS = { "X-Requested-By": "tlsight", "Content-Type": "application/json" };
 const POLL_MS = 500;
-const ACTION_TIMEOUT_MS = 30000;   // D41
+const ACTION_TIMEOUT_MS = 30000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -150,7 +150,7 @@ async function workerAction(method, url, body) {
   return { status: "timeout", error: "worker did not answer" };
 }
 
-// -- custom CA files (D47) --------------------------------------------------------------
+// -- custom CA files --------------------------------------------------------------
 
 const CA_MAX_BYTES = 22 * 1024;  // the request (base64) must stay under 32 KiB
 

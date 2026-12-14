@@ -73,7 +73,7 @@ def send(smtp: SmtpConfig, subject: str, body: str) -> None:
             client = smtplib.SMTP(smtp.host, smtp.port, timeout=smtp.timeout_seconds)
         with client:
             client.ehlo()
-            if smtp.tls != "ssl":  # never plain text: STARTTLS is required (roadmap D52)
+            if smtp.tls != "ssl":  # never plain text: STARTTLS is required
                 client.starttls(context=context)
                 client.ehlo()
             if password is not None:

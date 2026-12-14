@@ -51,7 +51,7 @@
       <dt>Email alerts</dt>
       <dd id="emailAlerts">{% if email_alerts is none %}unknown (the worker has not reported yet){% elif email_alerts %}on{% else %}off
         <div class="muted small">Please set <code>SMTP_*</code> in <code>.env</code>
-          (<a href="{{ project_url }}/blob/main/docs/configuration.md#email-alerts-optional" target="_blank" rel="noopener">configuration ↗</a>)
+          (<a href="{{ project_url }}/blob/main/docs/configuration.md#email-alerts" target="_blank" rel="noopener">configuration ↗</a>)
           and switch them on in <a href="/settings">Settings</a></div>{% endif %}</dd>
     </dl>
   </section>

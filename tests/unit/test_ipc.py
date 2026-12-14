@@ -1,4 +1,4 @@
-"""Request-file protocol: shape validation, atomic files, results (architecture §5)."""
+"""Request-file protocol: shape validation, atomic files, results."""
 
 import json
 import os
@@ -262,7 +262,7 @@ def test_submit_refuses_request_over_4_kib(ipc_dir):
     assert ipc.pending_count(ipc_dir) == 0
 
 
-# -- set_settings (D52) ------------------------------------------------------------------------
+# -- set_settings ------------------------------------------------------------------------
 
 
 def test_settings_shape_accepted():
@@ -293,7 +293,7 @@ def test_settings_shape_rejected(values, reason):
         ipc.validate_params("set_settings", {"values": values})
 
 
-# -- bulk actions (D53) ------------------------------------------------------------------------
+# -- bulk actions ------------------------------------------------------------------------
 
 
 def test_bulk_shape_accepted(ipc_dir):

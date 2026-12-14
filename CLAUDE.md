@@ -18,7 +18,9 @@ the docs, the code is the fact: report the difference, do not silently "fix" eit
    check on a real host. No release branches. SemVer tags `vX.Y.Z`.
 3. Every finished item: tests, docs, `CHANGELOG.md` `[Unreleased]` (Keep a Changelog),
    `docs/roadmap.md` updated. Mark `[x]` **only when verified**; say how it was verified.
-4. Docs change in the same branch as the behaviour.
+4. Docs change in the same branch as the behaviour. Docs, CHANGELOG and release notes are
+   written for users: current behaviour only, no development history, no decision IDs, plain
+   sentences.
 5. Commits and PRs: **no AI attribution** (no `Co-Authored-By`, no "Generated with" lines).
 6. Never commit `.env`, `secrets/`, `*.db`, keys, passwords, logs.
 7. A rule in this file may be dropped only by an explicit owner decision, recorded in the
@@ -31,7 +33,7 @@ the docs, the code is the fact: report the difference, do not silently "fix" eit
 - **web** opens SQLite with `file:...?mode=ro`, has the data volume mounted `:ro`, is attached
   only to the internal `app` network, and holds no secrets. It never writes to the DB and never
   imports network/TLS/SMTP code.
-- web → worker communication is **only** request files on the `ipc` volume (architecture §5).
+- web → worker communication is **only** request files on the `ipc` volume (architecture, "Request files").
   No HTTP API between services, no shared mutable state other than the DB (worker writes) and
   `ipc`.
 - **edge** is the only container with a published port, bound to `127.0.0.1`.
@@ -44,13 +46,13 @@ the docs, the code is the fact: report the difference, do not silently "fix" eit
 - Validate every field of every request file in the worker: UUID4 regex, action allow list,
   ints are `int` and not `bool`, booleans are real `bool`, no unknown keys, size ≤ 4 KiB,
   TTL, queue limit. Reject and log everything else.
-- Target policy (architecture §6) is applied in the worker on **every** check, not only on add.
+- Target policy (architecture, "Target policy") is applied in the worker on **every** check, not only on add.
   Connect to the address that was validated; never resolve twice.
 - Less safe options are opt-in, documented, and logged as WARNING at startup.
 - SQL: constant statements with parameters only. No string formatting/concatenation in SQL.
 - Templates auto-escape; no `|safe` on user or certificate data; no inline scripts (CSP).
 - State-changing requests require the `X-Requested-By` header; `TRUSTED_HOSTS` on every route.
-- Logging (architecture §11): web and worker write to rotated files in `/logs` **and** stdout;
+- Logging (architecture, "Logging"): web and worker write to rotated files in `/logs` **and** stdout;
   one writing process per file (Gunicorn `workers=1`, file handlers only in the worker process);
   each component mounts only its own log volume (`logs-<component>`).
 - Never log or return secrets. Mask secret-looking names and URL credentials.
@@ -125,7 +127,6 @@ docs/                     architecture, roadmap, configuration, development, rel
 |---|---|---|---|
 | 2026-12-06 | SonarQube quality gate | Private repo; SonarQube Cloud is paid for private projects. Revisit if public | yes |
 | 2026-12-06 | Starlette `TrustedHostMiddleware` → Flask `TRUSTED_HOSTS` | Keep Flask (fewer changes, same control) | yes |
-| 2026-12-09 | "Never edit an applied migration" | Until `v1.0.0` (no production data) `001_initial.sql` is edited in place and the dev DB is deleted after schema changes (roadmap D35). From `v1.0.0` the rule applies in full | yes |
-| 2026-12-11 | Image signing (cosign) in releases | Keyless signing writes the repository name to Sigstore's public log; the repository is private until a release candidate. `release.yml` signs automatically once it is public (docs/releasing.md, Going public) | yes |
+| 2026-12-11 | Image signing (cosign) in releases | Keyless signing writes the repository name to Sigstore's public log; the repository is private until a release candidate. `release.yml` signs automatically once it is public  | yes |
 | 2026-12-07 | GitHub rulesets / branch protection and Code scanning (SARIF upload) | GitHub Free does not provide them for private repos. Instead: SARIF as a workflow artifact, Trivy table in the job summary, merge to `main` only with green CI. Revisit if the plan or visibility changes | yes |
-| 2026-12-13 | Logs on a host bind mount `./logs/<component>` (D15) → a named volume per component (`logs-web`, `logs-worker`) | Docker creates a missing bind source as root, so a clean start failed for every user who skipped the `sudo install` step; named volumes get the image's owner (UID 10001) for any host user. Files, rotation and one volume per component stay | yes |
+| 2026-12-13 | Logs on a host bind mount `./logs/<component>` → a named volume per component (`logs-web`, `logs-worker`) | Docker creates a missing bind source as root, so a clean start failed for every user who skipped the `sudo install` step; named volumes get the image's owner (UID 10001) for any host user. Files, rotation and one volume per component stay | yes |

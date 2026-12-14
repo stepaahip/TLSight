@@ -1,13 +1,13 @@
 """TLS check of one endpoint (worker only).
 
 1. `resolve_target` applies the target policy and resolves DNS once (targets.py).
-2. The validated addresses are tried in DNS order (D34): an address that cannot be reached
+2. The validated addresses are tried in DNS order: an address that cannot be reached
    (refused, timeout, unreachable) moves on to the next one; once a TCP connection is open,
    that address decides the result.
 3. The first handshake uses CERT_NONE to **read** any certificate and the chain as sent
    (expired, self-signed, wrong host). It says nothing about trust.
 4. A second handshake to the same address verifies against the system CA store with hostname
-   check (architecture §7): `trust_status` and the verified chain come only from it.
+   check (architecture, "TLS check"): `trust_status` and the verified chain come only from it.
 """
 
 from __future__ import annotations
@@ -50,14 +50,14 @@ class Trust:
     status: str
     reason: str | None = None
     verified_chain: tuple[ChainCert, ...] = ()
-    custom_ca: bool = False  # verified against the endpoint's own CA only (D47)
+    custom_ca: bool = False  # verified against the endpoint's own CA only
 
 
 @dataclass(frozen=True, slots=True)
 class CheckResult:
     """`ok` with `leaf`, or not `ok` with a short user-facing `error`.
 
-    `resolved_ips`: every address DNS returned, in order (D39); None when no DNS lookup was
+    `resolved_ips`: every address DNS returned, in order; None when no DNS lookup was
     made (manual `connect_ip`, IP literal host) or it failed or was denied.
     """
 
@@ -123,7 +123,7 @@ def _reading_context() -> ssl.SSLContext:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
     # CERT_NONE on purpose: this handshake only reads the certificate; trust status comes
-    # from a separate verifying handshake (Phase 5) and is never derived from this one.
+    # from a separate verifying handshake and is never derived from this one.
     context.verify_mode = ssl.CERT_NONE
     return context
 
@@ -172,7 +172,7 @@ def verify(
     cafile: str | None = None,
     cadata: bytes | None = None,
 ) -> Trust:
-    """Second handshake to the same address with verification (architecture §7)."""
+    """Second handshake to the same address with verification (architecture, "TLS check")."""
     # The name to verify: the hostname, or the IP literal itself (matched against IP SANs).
     name = target.sni or target.host
     custom = cadata is not None

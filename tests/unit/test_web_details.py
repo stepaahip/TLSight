@@ -1,4 +1,4 @@
-"""Phase 5 web: endpoint page, details API, history paging, certificate downloads."""
+"""Web: endpoint page, details API, history paging, certificate downloads."""
 
 import base64
 import dataclasses
@@ -215,7 +215,7 @@ def test_downloads_are_scoped_and_validated(env, chain):  # noqa: F811
     )
 
 
-# -- custom CA (roadmap D47) ---------------------------------------------------------------
+# -- custom CA ---------------------------------------------------------------
 
 
 def test_custom_ca_requests(env):  # noqa: F811

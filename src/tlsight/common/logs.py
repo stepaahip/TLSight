@@ -1,4 +1,4 @@
-"""Logging setup for web and worker (architecture §11).
+"""Logging setup for web and worker (architecture, "Logging").
 
 Every line goes to a rotated file in the component's log directory **and** to stdout, in the
 same format. Rotation in the application is safe only with one writing process per file:
@@ -73,7 +73,7 @@ def setup_logging(
 
 
 def set_log_level(level: str, logger: logging.Logger, source: str) -> bool:
-    """Change the root level at run time (Settings page, D52); False when it is unchanged.
+    """Change the root level at run time (Settings page); False when it is unchanged.
 
     The change is logged as WARNING at the more verbose of the two levels, so the line is
     written whichever way the level moves.
@@ -130,7 +130,7 @@ def setup_access_log(
 
 
 def log_startup(logger: logging.Logger, component: str, build: BuildInfo) -> None:
-    """First log line: component, version, commit, build date (architecture §11)."""
+    """First log line: component, version, commit, build date (architecture, "Logging")."""
     logger.info(
         "event=start component=%s version=%s commit=%s build_date=%s",
         component,

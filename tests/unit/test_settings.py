@@ -1,4 +1,4 @@
-"""Settings page, worker side (roadmap D52): UI values override the environment, are validated
+"""Settings page, worker side: UI values override the environment, are validated
 like it, apply at once, survive a restart and are published for web."""
 
 import json

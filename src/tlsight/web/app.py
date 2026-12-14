@@ -1,7 +1,7 @@
 """Flask app factory. Gunicorn entry point: `tlsight.web.wsgi:app`.
 
 Reads the database with `mode=ro` only; every action becomes a request file for the worker
-(`202 {"request_id"}`), the UI polls `GET /api/requests/<id>` (architecture §5).
+(`202 {"request_id"}`), the UI polls `GET /api/requests/<id>` (architecture, "Request files").
 Security (CLAUDE.md): TRUSTED_HOSTS, `X-Requested-By` on state-changing requests, JSON bodies
 ≤ 4 KiB, CSP without inline scripts or styles, Jinja2 auto-escaping.
 """
@@ -73,7 +73,7 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
     config = config or load_web_config()
     build = build_info()
     if configure_logging:
-        # Opened here, in the Gunicorn worker process (one writer per file, architecture §11).
+        # Opened here, in the Gunicorn worker process (one writer per log file).
         setup_logging(config.log, "app.log")
         setup_access_log(config.log, "access.log")
         log_startup(log, "web", build)
@@ -122,7 +122,7 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
     @app.before_request
     def start_timer() -> None:
         g.started = time.monotonic()
-        # Bodies are ≤ 4 KiB, except those that may carry a custom CA file (D47).
+        # Bodies are ≤ 4 KiB, except those that may carry a custom CA file.
         if request.endpoint in ("add_endpoint", "set_endpoint_ca"):
             request.max_content_length = ipc.MAX_LARGE_FILE_BYTES
 
@@ -187,7 +187,7 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
         }
 
     def page_theme() -> str:
-        """Theme from the Settings page (D52); "system" until the worker reports one."""
+        """Theme from the Settings page; "system" until the worker reports one."""
         try:
             with connect_ro(config.db_path) as conn:
                 return settings_view.theme(queries.settings(conn))
@@ -244,7 +244,7 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
             status = queries.worker_status(conn)
         return jsonify({"endpoints": rows, "worker": status})
 
-    # -- endpoint page, history, downloads (Phase 5, D25) ------------------------------
+    # -- endpoint page, history, downloads ------------------------------
 
     @app.get("/endpoints/<int:endpoint_id>")
     def endpoint_page(endpoint_id: int) -> str:
@@ -345,7 +345,7 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
 
     @app.post("/api/endpoints")
     def add_endpoint() -> tuple[Response, int]:
-        # Optional ca_b64: a custom CA set with the endpoint, before its first check (D47).
+        # Optional ca_b64: a custom CA set with the endpoint, before its first check.
         data = body()
         ca_b64 = data.pop("ca_b64", None)
         params = _target_params(data)
@@ -356,7 +356,7 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
     @app.post("/api/endpoints/import")
     def import_endpoints() -> tuple[Response, int]:
         # The UI parses the CSV file and sends it in chunks of at most ipc.MAX_IMPORT_ROWS
-        # rows; each chunk is one request file (roadmap D43).
+        # rows; each chunk is one request file.
         data = body()
         if set(data) != {"rows"} or not isinstance(data["rows"], list):
             raise ipc.RequestRejected('body must be {"rows": [...]}')
@@ -423,7 +423,7 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
     def check_endpoint(endpoint_id: int) -> tuple[Response, int]:
         return submit("check_endpoint", {"endpoint_id": endpoint_id})
 
-    # -- bulk actions (D53); the UI sends larger selections in chunks of ipc.MAX_BULK_IDS ----
+    # -- bulk actions; the UI sends larger selections in chunks of ipc.MAX_BULK_IDS ----
 
     def _ids_body(*extra: str) -> dict[str, Any]:
         data = body()
@@ -457,7 +457,7 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
 
     @app.post("/api/settings")
     def set_settings() -> tuple[Response, int]:
-        # {"values": {KEY: "value" | null}}: null resets KEY to its .env value (D52).
+        # {"values": {KEY: "value" | null}}: null resets KEY to its .env value.
         data = body()
         if set(data) != {"values"}:
             raise ipc.RequestRejected('body must be {"values": {"KEY": "value" | null}}')

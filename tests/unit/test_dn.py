@@ -1,4 +1,4 @@
-"""Short issuer names for the main table (D53)."""
+"""Short issuer names for the main table."""
 
 import pytest
 

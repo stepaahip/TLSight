@@ -126,7 +126,7 @@ def test_expiring_alert_is_sent_once(db, worker):
 
 
 def test_failed_send_is_retried_for_24_hours_then_given_up(db, worker, caplog):
-    """D49: retried on every delivery run while the alert is younger than 24 h."""
+    """Retried on every delivery run while the alert is younger than 24 h."""
     add(db, "a.test")
     worker.check.days = 10
     worker.send.error = "SMTP connection failed: Connection refused"
@@ -205,7 +205,7 @@ def test_alerts_queued_before_switching_off_wait(db, worker):
 
 
 def test_error_state_after_three_failed_cycles_without_email(db, worker):
-    """D45: failures are shown in the UI (alert state), never emailed."""
+    """Failures are shown in the UI (alert state), never emailed."""
     add(db, "a.test")
     worker.check.fail = True
 

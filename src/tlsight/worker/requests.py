@@ -1,4 +1,4 @@
-"""Worker side of the request-file protocol (architecture §5).
+"""Worker side of the request-file protocol (architecture, "Request files").
 
 Each pass: delete expired results and stale `.tmp` files, take the oldest request files (at
 most MAX_PENDING_REQUESTS, extra files are dropped), and for each one: open without following
@@ -103,7 +103,7 @@ class RequestProcessor:
 
     @property
     def config(self) -> WorkerConfig:
-        """The worker's current configuration: the Settings page may change it (D52)."""
+        """The worker's current configuration: the Settings page may change it."""
         return self.worker.config
 
     @config.setter
@@ -167,7 +167,7 @@ class RequestProcessor:
             return
         try:
             # Up to 32 KiB here; validate_request then applies 4 KiB to every action but
-            # set_endpoint_ca (D47).
+            # set_endpoint_ca.
             data = ipc.read_limited(path, ipc.MAX_LARGE_FILE_BYTES)
         except ipc.RequestRejected as exc:
             self._drop(path, str(exc))
@@ -299,14 +299,14 @@ class RequestProcessor:
             # A duplicate keeps its own CA: the UI points to the endpoint page.
             return outcome
         endpoint_id, target = outcome.data["endpoint_id"], outcome.data["target"]
-        # Checked right away so the table has data at once (owner decision, step 2e).
+        # Checked right away so the table has data at once.
         endpoint = store.Endpoint(endpoint_id, target.host, target.port, target.connect_ip, True)
         check_id = self.worker.check_endpoint(endpoint, "manual")
         return Outcome("ok", {"endpoint_id": endpoint_id, "check_id": check_id})
 
     def _import(self, rows: list[dict[str, Any]]) -> Outcome:
         """Add rows without checking them; new endpoints are checked in the background
-        (`Worker.check_unchecked`, roadmap D43). Lists failed rows by index."""
+        (`Worker.check_unchecked`). Lists failed rows by index."""
         added, exists, failed = [], 0, []
         for index, row in enumerate(rows):
             outcome = self._insert(row["host"], row["port"], row["connect_ip"])
@@ -385,7 +385,7 @@ class RequestProcessor:
             return Outcome("not_found", error=f"endpoint {endpoint_id} not found")
         return Outcome("ok", {"endpoint_id": endpoint_id, "check_id": check_id})
 
-    # -- bulk actions (D53) -----------------------------------------------------------------
+    # -- bulk actions -----------------------------------------------------------------
 
     def _check_many(self, endpoint_ids: list[int] | None) -> Outcome:
         """Queue checks of the given endpoints (None: all enabled ones). Disabled and unknown
@@ -445,7 +445,7 @@ class RequestProcessor:
         return Outcome("ok", summary)
 
     def _set_ca(self, endpoint_id: int, data_b64: str) -> Outcome:
-        """Custom CA for one endpoint (D47): parsed and checked here, then a check runs."""
+        """Custom CA for one endpoint: parsed and checked here, then a check runs."""
         certs = _parse_ca(data_b64)
         if isinstance(certs, Outcome):
             return certs
@@ -492,7 +492,7 @@ class RequestProcessor:
         return Outcome("ok", {"recipients": list(smtp.alert_to)})
 
     def _set_settings(self, changes: dict[str, str | None]) -> Outcome:
-        """Settings page (D52): validate the new values together with the environment, store
+        """Settings page: validate the new values together with the environment, store
         them, use them at once and publish them for web."""
         changes = {k: (v.strip() if v is not None else None) for k, v in changes.items()}
         with connect_rw(self.config.db_path) as conn:
@@ -529,7 +529,7 @@ class RequestProcessor:
 
 
 def _parse_ca(data_b64: str) -> tuple[ChainCert, ...] | Outcome:
-    """Decode and parse an uploaded custom CA file (D47); an Outcome when it is unusable."""
+    """Decode and parse an uploaded custom CA file; an Outcome when it is unusable."""
     try:
         data = base64.b64decode(data_b64, validate=True)
     except binascii.Error:

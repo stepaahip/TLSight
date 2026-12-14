@@ -1,6 +1,6 @@
 """Short display names from RFC 4514 distinguished names (as the worker stores them).
 
-The main table shows the issuer as "Let's Encrypt R11" instead of the full DN (D53); the full
+The main table shows the issuer as "Let's Encrypt R11" instead of the full DN; the full
 DN stays on the endpoint page and in the tooltip. Plain string parsing: web has no X.509 code.
 """
 

@@ -1,4 +1,4 @@
-"""Settings page (roadmap D52): values set in the UI override the worker's environment.
+"""Settings page: values set in the UI override the worker's environment.
 
 The environment (`.env`) gives the defaults; a row in `ui_settings` overrides the variable of the
 same name. The effective configuration is built by the startup loader,

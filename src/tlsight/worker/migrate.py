@@ -7,8 +7,8 @@
   written with the SQLite backup API to `<db dir>/backups/` (the last 5 are kept).
 - Each migration runs in one transaction together with its `schema_migrations` row.
 - Journal mode is set to DELETE: web reads through a read-only mount, where WAL cannot work
-  (architecture §8).
-- A legacy v0.1.x database (tables `settings`/`alerts`) or an unknown one is refused (D8).
+  (architecture, "Data").
+- A legacy v0.1.x database (tables `settings`/`alerts`) or an unknown one is refused.
 """
 
 from __future__ import annotations
@@ -184,7 +184,7 @@ def migrate(db_path: str, migrations: list[Migration] | None = None) -> int:
         if tables & LEGACY_TABLES:
             raise MigrationError(
                 f"{db_path} is a legacy v0.1.x database (tables: "
-                f"{', '.join(sorted(tables & LEGACY_TABLES))}); it is not migrated (roadmap D8). "
+                f"{', '.join(sorted(tables & LEGACY_TABLES))}); it is not migrated. "
                 "Start with an empty data volume."
             )
         if tables and "schema_migrations" not in tables:

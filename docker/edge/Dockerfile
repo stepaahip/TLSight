@@ -1,4 +1,4 @@
-# edge: HAProxy in front of web (architecture §3). Official Alpine image, pinned by digest;
+# edge: HAProxy in front of web (architecture, "Overview"). Official Alpine image, pinned by digest;
 # runs as the image user `haproxy` (UID 99). Compose adds read_only, cap_drop ALL,
 # no-new-privileges. Listens on 8080 (no privileged port, no capability needed).
 FROM haproxy:3.4-alpine@sha256:6e95fb84d945cac83ce618e2223dee6ce2fca126f87c20e5186cd131c773d642

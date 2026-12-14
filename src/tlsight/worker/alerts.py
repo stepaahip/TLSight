@@ -1,13 +1,13 @@
-"""Alert state machine (architecture §9). Pure functions: no DB, no network, no clock.
+"""Alert state machine (architecture, "Alerts"). Pure functions: no DB, no network, no clock.
 
 States: ok → expiring(threshold) → expired; error after N consecutive failed checks.
-Email goes out for certificate expiry only (D45); everything else is shown in the UI.
+Email goes out for certificate expiry only; everything else is shown in the UI.
 
-- Thresholds use crossing semantics (D16): the lowest threshold >= days left that was not yet
+- Thresholds use crossing semantics: the lowest threshold >= days left that was not yet
   alerted for this certificate fires, even if no check ran on the exact day. Several
   thresholds crossed at once produce one alert (the lowest).
-- `expired` is sent once per certificate (D20).
-- `error` is a state only (no email since D45): N consecutive failures; a failure keeps what
+- `expired` is sent once per certificate.
+- `error` is a state only (no email): N consecutive failures; a failure keeps what
   was already alerted for the certificate, so it is not repeated after the endpoint answers.
 - `recovery` is sent when a check is `ok` again after an expiry alert (expiring or expired)
   for the previous state; a new certificate (fingerprint change, i.e. renewal) resets what was
@@ -75,7 +75,7 @@ def evaluate(
     renewed = prev.fingerprint_sha256 is not None and fingerprint != prev.fingerprint_sha256
     threshold = None if renewed else prev.threshold_days
     expired_alerted = False if renewed else prev.expired_alerted
-    # Recovery mail only answers an expiry mail (D45), also when an error came in between.
+    # Recovery mail only answers an expiry mail, also when an error came in between.
     expiry_alerted = prev.threshold_days is not None or prev.expired_alerted
 
     event: AlertEvent | None = None
@@ -129,7 +129,7 @@ class EmailContext:
 
 
 def render_email(event: AlertEvent, ctx: EmailContext) -> tuple[str, str]:
-    """English subject and plain-text body (D37)."""
+    """English subject and plain-text body."""
     target = f"{ctx.host}:{ctx.port}" + (f" via {ctx.connect_ip}" if ctx.connect_ip else "")
     days = event.days_left
     match event.kind:

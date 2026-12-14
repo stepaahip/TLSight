@@ -1,4 +1,4 @@
-"""LOG_LEVEL from the Settings page (roadmap D52) for the web process.
+"""LOG_LEVEL from the Settings page for the web process.
 
 The worker publishes the effective level in `worker_status.settings_json`; web applies it on
 a request, at most once per interval, so a change takes effect without a restart. Until the

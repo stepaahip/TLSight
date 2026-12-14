@@ -22,7 +22,7 @@ updates:
       interval: weekly
       day: monday
     ignore:
-      # Python line held at 3.14.x (CLAUDE.md, roadmap D4)
+      # Python line held at 3.14.x (CLAUDE.md)
       - dependency-name: python
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       # Stay on the HAProxy 3.4 LTS branch (odd minor versions are short-lived); moving to the

@@ -1,10 +1,10 @@
 // TLSight UI. Data from GET /api/endpoints; every action is a request to the
-// worker: POST/PATCH/DELETE → 202 {request_id} → poll GET /api/requests/<id> (architecture §5).
+// worker: POST/PATCH/DELETE → 202 {request_id} → poll GET /api/requests/<id> (architecture, "Request files").
 // DOM is built with textContent only (no innerHTML): certificate data is untrusted.
 "use strict";
 
-const REFRESH_MS = 60000;          // D41
-const MAX_IPS_SHOWN = 3;           // D39
+const REFRESH_MS = 60000;
+const MAX_IPS_SHOWN = 3;
 const IMPORT_CHUNK_ROWS = 20;      // ipc.MAX_IMPORT_ROWS
 const IMPORT_CHUNK_BYTES = 3000;   // JSON body per chunk; the request file is capped at 4 KiB
 const WATCH_MS = 3000;             // refresh while imported endpoints wait for their first check
@@ -17,7 +17,7 @@ const pending = new Map();         // endpoint id → "working…" label
 const watched = new Set();         // imported endpoint ids without a first check yet
 let watchStats = { ok: 0, failed: [], fresh: [] };  // fresh: failures not shown yet
 let importing = false;
-const selected = new Set();        // endpoint ids ticked in the table (D53)
+const selected = new Set();        // endpoint ids ticked in the table
 const rechecks = new Map();        // queued check: endpoint id → last_checked_at before it
 let recheckStats = { ok: 0, failed: [] };
 let sortKey = localStorage.getItem("sortKey") || "";
@@ -71,7 +71,7 @@ function daysValue(ep) {
   return ep.last_ok && ep.days_left !== null && ep.days_left !== undefined ? ep.days_left : null;
 }
 
-// Trust status of the last check (D46): ✓ trusted, ✗ not trusted, ? verification failed.
+// Trust status of the last check: ✓ trusted, ✗ not trusted, ? verification failed.
 const TRUST = {
   trusted: { mark: "✓", cls: "trust-ok", label: "Trusted" },
   untrusted: { mark: "✗", cls: "trust-bad", label: "Not trusted" },
@@ -79,7 +79,7 @@ const TRUST = {
   error: { mark: "?", cls: "trust-unknown", label: "Trust not verified" },
 };
 
-// With a custom CA (D47) a trusted endpoint shows a green gear instead of ✓.
+// With a custom CA a trusted endpoint shows a green gear instead of ✓.
 function trustMark(ep) {
   const t = ep.last_ok ? TRUST[ep.trust_status] : null;
   if (!t) return null;
@@ -113,7 +113,7 @@ function ipCell(ep) {
   return el("td", { class: "nowrap" }, box);
 }
 
-// -- search and sorting (D26) ----------------------------------------------------------
+// -- search and sorting ----------------------------------------------------------
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const sorters = {
@@ -204,7 +204,7 @@ function renderRow(ep, index) {
     ipCell(ep),
     daysCell,
     el("td", { class: "nowrap" }, fmtTs(ep.last_checked_at)),
-    // Issuer in short (D53); the full DN in the tooltip and on the endpoint page.
+    // Issuer in short; the full DN in the tooltip and on the endpoint page.
     el("td", { class: "small" }, failed
       ? el("span", { class: "error-text" }, ep.last_error || "")
       : el("span", { title: ep.issuer || "" }, ep.issuer_short || "")),
@@ -243,7 +243,7 @@ function highlightRow(id) {
   return tr.firstElementChild.textContent;
 }
 
-// -- selection and bulk actions (D53) --------------------------------------------------
+// -- selection and bulk actions --------------------------------------------------
 
 // Header checkbox: ticked when every shown row is selected, a dash when some are.
 function updateSelection(items) {
@@ -460,7 +460,7 @@ async function addEndpoint(event) {
   showMessage(`Cannot add ${host}:${port}: ${failureText(result)}`, true);
 }
 
-// Custom CA chosen for the next Add (D47); sent with the endpoint, parsed by the worker.
+// Custom CA chosen for the next Add; sent with the endpoint, parsed by the worker.
 let addCa = null;
 function setAddCa(file) {
   addCa = file;
@@ -469,7 +469,7 @@ function setAddCa(file) {
   $("addCaClear").hidden = !file;
 }
 
-// -- CSV import / export (D43) ---------------------------------------------------------
+// -- CSV import / export ---------------------------------------------------------
 
 // Parses the file text. Returns {rows: [{line, body}], errors: [{line, text}]}.
 function parseCsv(text, maxRows) {
@@ -683,13 +683,13 @@ $("importFile").addEventListener("change", (event) => {
   if (file) importCsv(file);
 });
 
-// Faster refresh while imported endpoints wait for their first check (D43) or queued
-// checks wait for their result (D53).
+// Faster refresh while imported endpoints wait for their first check or queued
+// checks wait for their result.
 setInterval(() => {
   if ((watched.size || rechecks.size) && !document.hidden && pending.size === 0) loadEndpoints();
 }, WATCH_MS);
 
-// Auto-refresh (D41); skipped while the tab is hidden or an action is running.
+// Auto-refresh; skipped while the tab is hidden or an action is running.
 setInterval(() => {
   if (!document.hidden && pending.size === 0) loadEndpoints();
 }, REFRESH_MS);

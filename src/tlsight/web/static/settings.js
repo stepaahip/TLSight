@@ -1,4 +1,4 @@
-// Settings page (roadmap D52): sends only changed values; the worker validates them like
+// Settings page: sends only changed values; the worker validates them like
 // the environment and answers with a safe error text, one "KEY: problem" line each. Errors
 // are shown under their field and next to Save (they stay until the next save); the page
 // reloads after a successful save.
