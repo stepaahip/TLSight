@@ -29,7 +29,7 @@ x-hardening: &hardening
 services:
   edge:
     <<: *hardening
-    image: ghcr.io/stepaahip/tlsight/edge:1.0.0-rc.1
+    image: ghcr.io/stepaahip/tlsight/edge:1.0.0-rc.2
     ports:
       # Localhost only: no authentication yet.
       - "127.0.0.1:${APP_PORT:-8080}:8080"
@@ -40,7 +40,7 @@ services:
 
   web:
     <<: *hardening
-    image: ghcr.io/stepaahip/tlsight/web:1.0.0-rc.1
+    image: ghcr.io/stepaahip/tlsight/web:1.0.0-rc.2
     environment:
       # Host names the UI is opened with; keep localhost (health checks use it).
       TRUSTED_HOSTS: ${TRUSTED_HOSTS:-localhost,127.0.0.1,[::1]}
@@ -56,7 +56,7 @@ services:
 
   worker:
     <<: *hardening
-    image: ghcr.io/stepaahip/tlsight/worker:1.0.0-rc.1
+    image: ghcr.io/stepaahip/tlsight/worker:1.0.0-rc.2
     environment:
       # Empty means the built-in default. The Settings page can override CHECK_INTERVAL_SECONDS,
       # CHECK_RETENTION_DAYS, ALERT_THRESHOLDS_DAYS, EMAIL_ALERTS, SMTP_FROM, ALERT_TO and THEME
@@ -93,7 +93,7 @@ services:
   #   docker compose run --rm smtp-password --remove
   smtp-password:
     profiles: [tools]
-    image: ghcr.io/stepaahip/tlsight/worker:1.0.0-rc.1
+    image: ghcr.io/stepaahip/tlsight/worker:1.0.0-rc.2
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -105,7 +105,7 @@ services:
   # Read-only DB shell: docker compose --profile tools run --rm sqlite
   sqlite:
     profiles: [tools]
-    image: ghcr.io/stepaahip/tlsight/web:1.0.0-rc.1
+    image: ghcr.io/stepaahip/tlsight/web:1.0.0-rc.2
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
