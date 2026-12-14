@@ -635,7 +635,7 @@ def test_email_alerts_state_on_about_and_metrics(env, value, shown, metric):
         assert f"tlsight_email_alerts_enabled {metric}" in text
 
 
-# -- settings page (D52) ---------------------------------------------------------------------
+# -- settings page ---------------------------------------------------------------------
 
 
 def _publish_settings(db, overrides, env=None):
@@ -858,7 +858,7 @@ def test_settings_page_without_smtp_password_shows_email_off(env, tmp_path):
 
     html = client.get("/settings").get_data(as_text=True)
 
-    # the switch stays "on", but the page says email is off and why (roadmap D55)
+    # the switch stays "on", but the page says email is off and why
     assert '<option value="on" selected>on</option>' in html
     assert 'class="small email-now email-off" id="emailNow">Email alerts are off: SMTP_USER' in html
     assert '<dd id="smtpPassword">not set</dd>' in html

@@ -57,7 +57,7 @@ def test_ip_literal_sends_no_sni(tmp_path, key):
 
 
 def test_tries_next_address_when_unreachable(tmp_path, key):
-    """D34: 127.0.0.2 has no listener (refused), 127.0.0.1 answers."""
+    """127.0.0.2 has no listener (refused), 127.0.0.1 answers."""
     with tls_server(tmp_path, key) as server:
         address, _ = fetch(local_target(server.port, "127.0.0.2", "127.0.0.1"), FAST)
 

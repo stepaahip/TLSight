@@ -84,7 +84,7 @@ def test_add_duplicate_returns_existing_id(setup):
     assert again["status"] == "exists"
     assert again["data"] == {"endpoint_id": first["data"]["endpoint_id"]}
     assert rows(db, "SELECT count(*) FROM endpoints") == [(1,)]
-    # Same host with a different connect IP is a different endpoint (D26).
+    # Same host with a different connect IP is a different endpoint.
     other = call(
         processor, "add_endpoint", {"host": "a.test", "port": 443, "connect_ip": "8.8.8.8"}
     )
@@ -497,7 +497,7 @@ def test_expired_request_is_rejected(setup):
 
 def test_oversized_request_is_rejected(setup):
     processor, _, ipc_dir = setup
-    # Valid JSON padded over 4 KiB: refused for every action without a CA file (D47).
+    # Valid JSON padded over 4 KiB: refused for every action without a CA file.
     write_raw(ipc_dir, f"{RID}.json", raw_request() + b" " * 5000)
 
     processor.process()
@@ -631,7 +631,7 @@ def test_endpoint_disabled_during_cycle_is_skipped(setup):
         assert conn.execute("SELECT count(*) FROM checks").fetchone()[0] == 1
 
 
-# -- bulk actions (D53) ----------------------------------------------------------------------
+# -- bulk actions ----------------------------------------------------------------------
 
 
 def test_check_endpoints_queues_and_runs_in_the_background(setup, caplog):

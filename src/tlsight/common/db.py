@@ -1,4 +1,4 @@
-"""SQLite connections. web: read-only; worker: read-write (the only writer, architecture §3).
+"""SQLite connections. web: read-only; worker: read-write (the only writer).
 
 Every connection is closed after its unit of work. SQL is always a constant statement with
 parameters (CLAUDE.md security rules).
@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-BUSY_TIMEOUT_MS = 2000  # architecture §8
+BUSY_TIMEOUT_MS = 2000  # architecture, "Data"
 
 
 def _configure(conn: sqlite3.Connection) -> None:

@@ -1,38 +1,33 @@
 # Metrics
 
-`GET /metrics` (through edge: `http://127.0.0.1:8080/metrics`, also the "Metrics ↗" link in the
-UI) serves the Prometheus text format, built by web from the database on every scrape. There is
-no client library and no state in web (roadmap D7).
+`GET /metrics` (`http://127.0.0.1:8080/metrics`, also the "Metrics ↗" link in the UI) serves the
+Prometheus text format. The values are read from the database on every scrape.
 
-Rules:
-
-- Unknown values are **absent**, never `0` or `-1` (an endpoint that was never checked has no
-  series; a failed check has no expiry series).
-- Only enabled endpoints are exported; disabled ones are not checked (D38).
-- The legacy v0.1.x names (`ssl_cert_expiry_timestamp`, `ssl_cert_last_check_ok`, ...) are gone
-  without aliases (D17); nothing consumed them.
+- Unknown values are **absent**, never `0` or `-1`. An endpoint that was never checked has no
+  series, and a failed check has no expiry series.
+- Only enabled endpoints are exported.
 
 ## Series
 
 Endpoint labels: `endpoint_id`, `host`, `port`, `connect_ip` (`""` when the endpoint has none).
-`endpoint_id` is stable; renaming nothing changes it.
+`endpoint_id` never changes for an endpoint.
 
 | Series | Type | Labels | Value |
 |---|---|---|---|
 | `ssl_cert_not_after_timestamp_seconds` | gauge | endpoint | expiry (notAfter) from the last successful check, Unix time |
 | `ssl_cert_days_left` | gauge | endpoint | whole days until expiry, negative once expired |
-| `ssl_cert_trusted` | gauge | endpoint | `1` chain and hostname verified (system CAs, or the endpoint's custom CA), `0` untrusted or hostname mismatch; absent when the check failed or the verifying handshake itself failed |
+| `ssl_cert_trusted` | gauge | endpoint | `1` chain and hostname verified (system CAs, or the endpoint's custom CA), `0` untrusted or hostname mismatch. Absent when the check or the verifying handshake failed |
 | `ssl_check_success` | gauge | endpoint | `1` last check succeeded, `0` failed |
 | `ssl_check_last_timestamp_seconds` | gauge | endpoint | time of the last check, Unix time |
 | `tlsight_endpoints` | gauge | `state` = `enabled` / `disabled` | number of endpoints |
 | `tlsight_alerts` | gauge | `status` = `pending` / `sent` / `failed` | alert emails in the database (deleted with their endpoint) |
-| `tlsight_email_alerts_enabled` | gauge | – | `1` when the worker sends alert emails (switched on, `.env` or the Settings page, and SMTP host, sender and recipients set), `0` when not; absent until the worker reports |
+| `tlsight_email_alerts_enabled` | gauge | – | `1` when the worker sends alert emails ([configuration](configuration.md#email-alerts)), `0` when not. Absent until the worker reports |
 | `tlsight_worker_heartbeat_timestamp_seconds` | gauge | – | last worker heartbeat (every 30 s), Unix time |
 | `tlsight_worker_last_cycle_timestamp_seconds` | gauge | – | end of the last completed check cycle, Unix time |
-| `tlsight_build_info` | gauge | `component` = `web` / `worker`, `version`, `commit` | `1`; the worker series comes from its last start |
+| `tlsight_build_info` | gauge | `component` = `web` / `worker`, `version`, `commit` | `1`. The worker series comes from its last start |
 
-Days left in `ssl_cert_days_left` are computed at scrape time from the stored expiry; for
-alerting prefer `ssl_cert_not_after_timestamp_seconds - time()`.
+Days left in `ssl_cert_days_left` are computed at scrape time from the stored expiry. For
+alerting, prefer `ssl_cert_not_after_timestamp_seconds - time()`.
 
 ## Example alert rules
 
@@ -65,21 +60,21 @@ groups:
         expr: time() - ssl_check_last_timestamp_seconds > 25 * 3600
         labels: { severity: warning }
 
-      - alert: SslMonitorWorkerSilent
+      - alert: TLSightWorkerSilent
         expr: time() - tlsight_worker_heartbeat_timestamp_seconds > 180
         labels: { severity: critical }
 
-      - alert: SslMonitorWorkerMissing
+      - alert: TLSightWorkerMissing
         expr: absent(tlsight_worker_heartbeat_timestamp_seconds)
         for: 10m
         labels: { severity: critical }
 
-      - alert: SslMonitorAlertEmailFailed
+      - alert: TLSightAlertEmailFailed
         expr: increase(tlsight_alerts{status="failed"}[1h]) > 0
         labels: { severity: warning }
         annotations:
-          summary: "An alert email was given up after 24 h of retries; see the worker log"
+          summary: "An alert email was given up after 24 h of retries, see the worker log"
 ```
 
 `EndpointNotCheckedRecently` allows two missed cycles of the default `CHECK_INTERVAL_SECONDS`
-(43200, 12 h); scale it with the interval.
+(43200, 12 h). Scale it with the interval.

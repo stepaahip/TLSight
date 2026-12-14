@@ -1,4 +1,4 @@
-# TLSight (architecture §4). Only edge publishes a port, on 127.0.0.1.
+# TLSight (architecture, "Security model"). Only edge publishes a port, on 127.0.0.1.
 #   edge   ── app (internal) ── web        web: DB read-only, no secrets, no internet
 #   edge   ── frontend                     only for the published port
 #   worker ── egress                       worker: the only DB writer, network user, mailer
@@ -31,7 +31,7 @@ services:
     <<: *hardening
     image: ghcr.io/stepaahip/tlsight/edge:1.0.0-rc.1
     ports:
-      # Localhost only: no authentication yet (roadmap D2).
+      # Localhost only: no authentication yet.
       - "127.0.0.1:${APP_PORT:-8080}:8080"
     networks: [app, frontend]
     depends_on:
@@ -88,7 +88,7 @@ services:
       - smtp-secret:/run/secrets:ro
     networks: [egress]
 
-  # Set or replace the SMTP password (asked twice, not echoed; roadmap D55):
+  # Set or replace the SMTP password (asked twice, not echoed):
   #   docker compose run --rm smtp-password            then: docker compose up -d worker
   #   docker compose run --rm smtp-password --remove
   smtp-password:
@@ -114,7 +114,7 @@ services:
       - data:/data:ro
     entrypoint: ["python", "-m", "sqlite3", "/data/app.db"]
 
-# Fixed subnets (roadmap D23): the worker gets the same list in DOCKER_SUBNETS and refuses
+# Fixed subnets: the worker gets the same list in DOCKER_SUBNETS and refuses
 # to start when ALLOWED_PRIVATE_NETWORKS overlaps them.
 networks:
   app:
@@ -129,7 +129,7 @@ networks:
       config: [{ subnet: "${EGRESS_SUBNET:-192.168.252.0/24}" }]
 
 # Named volumes take the owner of the image's directory (UID 10001) when Docker creates them,
-# so they work for any host user without sudo (roadmap D54).
+# so they work for any host user without sudo.
 volumes:
   data:
   ipc:

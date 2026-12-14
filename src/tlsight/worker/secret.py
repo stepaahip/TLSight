@@ -1,4 +1,4 @@
-"""`set-smtp-password`: store the SMTP password in the worker's secret volume (roadmap D55).
+"""`set-smtp-password`: store the SMTP password in the worker's secret volume.
 
 Run as a one-off container (`docker compose run --rm smtp-password`) that mounts the volume
 read-write; the worker mounts it read-only. The password is read without echo from a terminal

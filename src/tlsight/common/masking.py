@@ -1,4 +1,4 @@
-"""Mask secrets in text before it is logged or returned (architecture §10).
+"""Mask secrets in text before it is logged or returned (architecture, "Security model").
 
 Masks values of secret-looking names (`password=...`, `"token": "..."`) and credentials in URLs
 (`smtp://user:pass@host`). It is a safety net: code must not pass secrets to logs at all.

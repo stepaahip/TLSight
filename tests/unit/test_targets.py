@@ -106,7 +106,7 @@ def test_resolves_once_and_keeps_dns_order():
 
 
 def test_one_denied_address_denies_the_check():
-    """D33: one forbidden address among several refuses the whole check."""
+    """One forbidden address among several refuses the whole check."""
     resolver = fake_resolver("93.184.215.14", "10.0.0.5")
 
     with pytest.raises(TargetDenied, match=r"example\.com resolves to 10\.0\.0\.5, which is priv"):

@@ -20,7 +20,7 @@ type SmtpTls = Literal["starttls", "ssl"]
 
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
 THEMES = ("system", "light", "dark")
-# Variables that the Settings page may override (roadmap D52), in page order. The worker
+# Variables that the Settings page may override, in page order. The worker
 # validates a new value with the same loader as the environment.
 SETTINGS_KEYS = (
     "THEME",
@@ -36,11 +36,11 @@ MAX_SETTING_CHARS = 1024  # also the CHECK in migration 005
 DEFAULT_TRUSTED_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 DEFAULT_ALLOWED_PORTS = (443, 8443)
 DEFAULT_ALERT_THRESHOLDS_DAYS = (30, 14, 7, 1)
-# Compose network subnets (roadmap D23); Compose passes the same values to the worker.
+# Compose network subnets; Compose passes the same values to the worker.
 DEFAULT_DOCKER_SUBNETS = ("192.168.250.0/24", "192.168.251.0/24", "192.168.252.0/24")
 # Path of the Docker secret file, not a secret itself.
 DEFAULT_SMTP_PASSWORD_FILE = "/run/secrets/smtp_password"  # noqa: S105
-# No plain-text mode: alerts and the SMTP password always travel over TLS (roadmap D52).
+# No plain-text mode: alerts and the SMTP password always travel over TLS.
 SMTP_TLS_MODES: tuple[SmtpTls, ...] = ("starttls", "ssl")
 
 
@@ -134,7 +134,7 @@ def _threshold(text: str) -> int:
 
 
 def _private_network(text: str) -> Network:
-    """A network that may be opened as a check target (roadmap D23)."""
+    """A network that may be opened as a check target."""
     try:
         network = ipaddress.ip_network(text, strict=True)
     except ValueError as exc:
@@ -190,7 +190,7 @@ class SmtpConfig:
     alert_to: tuple[str, ...] = ()
     timeout_seconds: int = 15
     # With SMTP_USER: the password file has a password (checked by the worker's loader; the
-    # tool `docker compose run --rm smtp-password` sets it, roadmap D55).
+    # tool `docker compose run --rm smtp-password` sets it).
     password_set: bool = True
 
     @property
@@ -212,7 +212,7 @@ class WorkerConfig:
     db_path: str = "/data/app.db"
     ipc_dir: str = "/ipc"
     log: LogConfig = field(default_factory=LogConfig)
-    check_interval_seconds: int = 43200  # 12 hours (roadmap D27)
+    check_interval_seconds: int = 43200  # 12 hours
     run_on_startup: bool = True
     connect_timeout_seconds: int = 5
     handshake_timeout_seconds: int = 5
@@ -228,7 +228,7 @@ class WorkerConfig:
     alert_error_after_failures: int = 3
     smtp: SmtpConfig = field(default_factory=SmtpConfig)
     email_alerts_switch: bool = False  # EMAIL_ALERTS=on|off (default off): opt-in, keeps SMTP
-    theme: str = "system"  # UI colour theme; the worker publishes it for web (roadmap D52)
+    theme: str = "system"  # UI colour theme; the worker publishes it for web
 
     @property
     def email_alerts(self) -> bool:
@@ -250,13 +250,13 @@ class WorkerConfig:
         return "on"
 
     def startup_warnings(self) -> list[str]:
-        """Less safe options in use, logged as WARNING at startup (architecture §10)."""
+        """Less safe options in use, logged as WARNING at startup."""
         warnings = []
         if self.allowed_private_networks:
             nets = ", ".join(str(n) for n in self.allowed_private_networks)
             warnings.append(f"ALLOWED_PRIVATE_NETWORKS is set: checks may reach {nets}")
         if self.smtp.host and not self.smtp.enabled:
-            # Not an error: sender and recipients may be set on the Settings page (D52).
+            # Not an error: sender and recipients may be set on the Settings page.
             warnings.append(
                 "SMTP_HOST is set but SMTP_FROM or ALERT_TO is not: email alerts are off"
                 " until both are set (.env or the Settings page)"

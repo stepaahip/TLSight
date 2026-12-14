@@ -1,7 +1,7 @@
-"""Target policy: which host, port and addresses a check may connect to (architecture §6).
+"""Target policy: which host, port and addresses a check may connect to.
 
-Applied by the worker on **every** check (D29). DNS is resolved once per check; every resulting
-address must pass, otherwise the whole check is refused (D33). The checker then connects only
+Applied by the worker on **every** check. DNS is resolved once per check; every resulting
+address must pass, otherwise the whole check is refused. The checker then connects only
 to these validated addresses, so there is no second lookup between validation and use.
 """
 

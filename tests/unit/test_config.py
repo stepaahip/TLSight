@@ -99,7 +99,7 @@ def test_docker_subnets_and_endpoint_limit():
         "192.168.252.0/24",
     ]
     assert default.max_endpoints == 1000
-    # D23: the owner's internal networks do not overlap the default Compose subnets (D44).
+    # the owner's internal networks do not overlap the default Compose subnets.
     owner = load_worker_config({"ALLOWED_PRIVATE_NETWORKS": "10.29.0.0/16,10.30.0.0/16"})
     assert len(owner.allowed_private_networks) == 2
 
@@ -162,7 +162,7 @@ def test_email_alerts_switch():
 
 
 def test_login_without_a_password_keeps_email_off(tmp_path):
-    """SMTP_USER needs the password file (roadmap D55); without it email is off, not on and
+    """SMTP_USER needs the password file; without it email is off, not on and
     failing at the first alert."""
     env = {
         "SMTP_HOST": "smtp.example.com",
@@ -193,7 +193,7 @@ def test_login_without_a_password_keeps_email_off(tmp_path):
     [("SMTP_FROM", "off reason=SMTP_FROM_not_set"), ("ALERT_TO", "off reason=ALERT_TO_not_set")],
 )
 def test_smtp_host_without_sender_or_recipients_starts_with_email_off(missing, state):
-    """They may be set on the Settings page (D52): a WARNING, not a startup error."""
+    """They may be set on the Settings page: a WARNING, not a startup error."""
     env = {
         "SMTP_HOST": "smtp.example.com",
         "SMTP_FROM": "a@example.com",

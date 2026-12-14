@@ -2,51 +2,54 @@
 
 ## Reporting a vulnerability
 
-- When the repository is public: use GitHub **private vulnerability reporting**
-  (Security → Report a vulnerability). Do not open a public issue.
-- While the repository is private (private vulnerability reporting is not available for private
-  repositories): report to the repository owner directly on GitHub.
+Use GitHub **private vulnerability reporting** (Security → Report a vulnerability). Do not
+open a public issue.
 
 Include the affected version (`/health`, first log line or image tag), steps to reproduce and
 the impact. Do not include real credentials.
 
 ## Supported versions
 
-Only the latest release receives fixes. Before `v1.0.0` the project is under restructuring
-(see [docs/roadmap.md](docs/roadmap.md)).
+Only the latest release receives fixes.
 
 ## Security model
 
-The service opens TLS connections to hosts supplied by users and holds SMTP credentials. The
-target design ([docs/architecture.md](docs/architecture.md)) separates privileges:
+TLSight opens TLS connections to hosts entered by users and holds an SMTP password. Its
+containers are separated by privilege ([docs/architecture.md](docs/architecture.md)):
 
-- **worker** is the only component with outbound network, database write access and the SMTP
-  secret; it validates every request and applies a target policy (SSRF control) on every check.
-- **web** is read-only, has no internet access and holds no secrets.
+- **worker** is the only container with outbound network, database write access and the SMTP
+  password. It validates every request and applies a target policy against SSRF on every
+  check.
+- **web** has read-only database access, no internet access and no secrets.
 - **edge** is the only published port, bound to `127.0.0.1`.
 
-Input limits: request bodies and request/result files ≤ 4 KiB (requests that may carry a custom
-CA file, add and CA upload, ≤ 32 KiB), strict per-field validation in
-the worker, `X-Requested-By` on state-changing requests, `TRUSTED_HOSTS` on every route, CSP
-without inline code. At most `MAX_ENDPOINTS` (default 1000) endpoints; a CSV import is at most
-500 rows / 64 KiB and every row passes the same checks as a manual add. The CSV export
-neutralises cells that a spreadsheet would run as a formula. The Compose networks use fixed
-subnets and the worker refuses to start when `ALLOWED_PRIVATE_NETWORKS` overlaps them, so the
-checker cannot be pointed at the project's own containers. Secret-looking values and URL
-credentials are masked in logs, worker results and API error texts (a safety net: code does
-not pass secrets there). Uploaded custom CA files are parsed only by the worker (`cryptography`)
-and must contain 1–5 CA or self-signed certificates; an endpoint with a custom CA is verified
-against it only, so a CA uploaded for one endpoint never affects another.
+Further controls:
 
-## Known limitations (current state, v0.3.x)
+- Request bodies and request files are limited to 4 KiB (32 KiB for a custom CA upload), and
+  the worker validates every field.
+- State-changing requests need the `X-Requested-By` header. Every route checks the `Host`
+  header against `TRUSTED_HOSTS`. The Content Security Policy allows no inline code.
+- At most `MAX_ENDPOINTS` (default 1000) endpoints. A CSV import has at most 500 rows and
+  64 KiB, and every row is checked like a manual add. The CSV export neutralises cells that a
+  spreadsheet would run as a formula.
+- The worker refuses to start when `ALLOWED_PRIVATE_NETWORKS` overlaps the subnets of
+  TLSight's own containers, so checks can never reach them.
+- Secret-looking values and passwords in URLs are masked in logs, results and API errors.
+- Custom CA files are parsed only by the worker and must contain 1 to 5 CA or self-signed
+  certificates. A custom CA applies to its own endpoint only.
 
-- **No authentication.** The UI and API are published on `127.0.0.1` only. Do not expose them to
-  a network until TLS and authentication on `edge` exist (roadmap Phase 9).
-- edge is attached to a non-internal network because Docker cannot publish a port otherwise;
-  HAProxy makes no outbound connections.
-- Images are built locally; signed, published images come with Phase 8.
+## Known limitations
+
+- **No authentication.** The UI and API are published on `127.0.0.1` only. Do not expose them
+  to a network until authentication and TLS are added (see the roadmap).
+- edge is attached to a network with internet access, because Docker cannot publish a port
+  from an internal network. HAProxy makes no outbound connections.
+- The SMTP password is a plain file in the `smtp-secret` volume (mode `0400`, read-only in the
+  worker). Anyone with root or Docker access on the host can read it. Use an app password that
+  can only send mail.
 
 ## Handling secrets
 
-Never commit `.env`, `secrets/`, databases or logs (enforced by `.gitignore`, checked by
-gitleaks in CI from Phase 1). Logs and API responses must not contain secrets.
+Never commit `.env`, databases or logs. `.gitignore` excludes them, and gitleaks checks every
+CI run. The SMTP password is never an environment variable. It is stored with
+`docker compose run --rm smtp-password` ([docs/configuration.md](docs/configuration.md#smtp-password)).

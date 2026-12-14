@@ -283,23 +283,30 @@ jobs:
             found && /^## \[/ { exit }
             found && /^\[[^]]+\]: / { next }
             found { print }
-          ' CHANGELOG.md > notes.md
+          ' CHANGELOG.md > changes.md
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          docs="https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs"
           {
+            echo "## Quick start"
             echo
-            echo "## Install"
-            echo
-            echo "Only two files are needed (attached below); the source code is not:"
+            echo "Only the two files attached below are needed, not the source code:"
             echo
             echo '```bash'
             echo "mkdir tlsight && cd tlsight"
             echo "curl -fsSLO $base/docker-compose.yml"
-            echo "curl -fsSL -o .env $base/env.example   # all settings with defaults; chmod 600"
+            echo "curl -fsSL -o .env $base/env.example"
+            echo "chmod 600 .env"
             echo "docker compose up -d"
             echo '```'
             echo
-            echo "Then open http://127.0.0.1:8080. Email alerts are optional: see"
-            echo "[configuration](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/configuration.md)."
+            echo "Then open http://127.0.0.1:8080 and add the first endpoint."
+            echo
+            echo "Email alerts are off by default. To send them, set the SMTP server in \`.env\`,"
+            echo "store the password with \`docker compose run --rm smtp-password\` and switch"
+            echo "alerts on in **Settings** ([configuration]($docs/configuration.md#email-alerts))."
+            echo
+            echo "## Changes"
+            cat changes.md
             echo
             echo "## Images"
             echo

@@ -1,4 +1,4 @@
-"""Request-file protocol between web and worker (architecture §5).
+"""Request-file protocol between web and worker (architecture, "Request files").
 
 Web writes `requests/<id>.json` and reads `results/<id>.json`; the worker does the opposite.
 Files are written atomically (`.tmp`, fsync, rename) and readers ignore `*.tmp`.
@@ -25,7 +25,7 @@ from tlsight.common.config import MAX_SETTING_CHARS, SETTINGS_KEYS
 
 PROTOCOL_VERSION = 1
 MAX_FILE_BYTES = 4096
-# Only the actions that may carry a custom CA file (D47) may be up to 32 KiB.
+# Only the actions that may carry a custom CA file may be up to 32 KiB.
 MAX_LARGE_FILE_BYTES = 32 * 1024
 LARGE_ACTIONS = frozenset({"add_endpoint", "set_endpoint_ca"})
 MAX_CA_B64_CHARS = 30000  # base64 of at most ~22 KiB of PEM or DER
@@ -46,7 +46,7 @@ STATUSES = frozenset({"ok", "exists", "not_found", "denied", "error", "rejected"
 MAX_HOST_CHARS = 255  # normalized hosts are at most 253; the worker checks the syntax
 MAX_IP_CHARS = 45  # longest textual IPv6 (with an embedded IPv4)
 MAX_IMPORT_ROWS = 20  # per import_endpoints request; the 4 KiB file cap still applies
-MAX_BULK_IDS = 100  # per bulk request (D53); the UI sends larger selections in chunks
+MAX_BULK_IDS = 100  # per bulk request; the UI sends larger selections in chunks
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,16 +68,16 @@ ACTIONS: dict[str, dict[str, _Param]] = {
     "check_endpoint": {"endpoint_id": _Param("endpoint_id")},
     "adhoc_check": _TARGET,
     # CSV import: rows are added without an immediate check; the worker checks new endpoints
-    # in the background (roadmap D43). The UI sends a file in chunks that fit in 4 KiB.
+    # in the background. The UI sends a file in chunks that fit in 4 KiB.
     "import_endpoints": {"rows": _Param("targets")},
-    # Custom CA per endpoint (D47): PEM or DER file as base64; the worker parses it.
+    # Custom CA per endpoint: PEM or DER file as base64; the worker parses it.
     "set_endpoint_ca": {"endpoint_id": _Param("endpoint_id"), "data_b64": _Param("b64")},
     "clear_endpoint_ca": {"endpoint_id": _Param("endpoint_id")},
     "send_test_email": {},
-    # Settings page (D52): {KEY: "value" | null}; null removes the override (.env applies).
+    # Settings page: {KEY: "value" | null}; null removes the override (.env applies).
     # Only the shape is checked here; the worker validates the values like the environment.
     "set_settings": {"values": _Param("settings")},
-    # Bulk actions on the main page (D53). Checks are queued and run in the background;
+    # Bulk actions on the main page. Checks are queued and run in the background;
     # check_all queues every enabled endpoint.
     "check_endpoints": {"endpoint_ids": _Param("endpoint_ids")},
     "check_all": {},

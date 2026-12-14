@@ -1,4 +1,4 @@
-# Web image: Flask UI, read API, /metrics, /health (architecture §3).
+# Web image: Flask UI, read API, /metrics, /health (architecture, "Overview").
 # Holds only tlsight.common and tlsight.web: no worker, TLS-check or SMTP code.
 # Non-root UID 10001; Compose adds read_only, tmpfs /tmp, cap_drop ALL, no-new-privileges.
 FROM python:3.14-slim@sha256:38252129834048ebaf378a26f982717f92dc6328708291e8638eb3d9c5940e58
@@ -39,7 +39,7 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD ["python", "-c", "import http.client,sys; c=http.client.HTTPConnection('127.0.0.1', 8000, timeout=4); c.request('GET', '/health', headers={'Host': 'localhost'}); sys.exit(0 if c.getresponse().status == 200 else 1)"]
 
-# One Gunicorn worker (one writer per log file, architecture §11), threads for concurrency.
+# One Gunicorn worker (one writer per log file, architecture, "Logging"), threads for concurrency.
 # Gunicorn logs to stdout only; app.log and access.log are written by the app.
 # --no-control-socket: the control interface (Gunicorn 25+) is not used, and its socket in the
 # home directory cannot be created on the read-only root filesystem (ERROR at every start).

@@ -1,4 +1,4 @@
-"""CSV export of endpoints in the import format (roadmap D43).
+"""CSV export of endpoints in the import format.
 
 Format: `host;port;connect_ip` with a header line, UTF-8, `\r\n` line ends. The UI parses
 imports itself (the browser reads the file); this module only writes. Cells that a

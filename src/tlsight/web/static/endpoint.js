@@ -1,4 +1,4 @@
-// Endpoint page (Phase 5, D25): the latest check (or one picked from the history), leaf
+// Endpoint page: the latest check (or one picked from the history), leaf
 // details, presented and verified chains with downloads, and the check history.
 "use strict";
 

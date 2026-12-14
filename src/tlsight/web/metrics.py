@@ -1,7 +1,7 @@
-"""Prometheus text exposition built from the database, no client library (roadmap D7).
+"""Prometheus text exposition built from the database, no client library.
 
-Final series (Phase 7, docs/metrics.md). Unknown values are absent, never 0. Only enabled
-endpoints are exported (disabled ones are not checked, D38).
+Series: docs/metrics.md. Unknown values are absent, never 0. Only enabled
+endpoints are exported (disabled ones are not checked).
 """
 
 from __future__ import annotations

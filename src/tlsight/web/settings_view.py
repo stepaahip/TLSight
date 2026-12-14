@@ -1,4 +1,4 @@
-"""Settings page fields (roadmap D52). The worker owns the values and validates them; this
+"""Settings page fields. The worker owns the values and validates them; this
 module only describes how the page shows them. Values travel in their environment-variable
 form (CHECK_INTERVAL_SECONDS in seconds); the page shows the interval in hours."""
 

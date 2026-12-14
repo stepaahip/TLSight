@@ -1,4 +1,4 @@
-"""`set-smtp-password` (roadmap D55): stores the password for the worker, never prints it."""
+"""`set-smtp-password`: stores the password for the worker, never prints it."""
 
 import io
 import os

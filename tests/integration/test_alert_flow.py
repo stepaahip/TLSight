@@ -1,4 +1,4 @@
-"""Alert flow end to end (roadmap Phase 6): the real checker against a local TLS server, the
+"""Alert flow end to end: the real checker against a local TLS server, the
 real mailer against a local SMTP server, a controlled clock. No network: the checker's
 connections are redirected to 127.0.0.1 and DNS is a fake resolver.
 

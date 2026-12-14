@@ -1,7 +1,7 @@
 """Parse a leaf certificate (DER) into plain values.
 
 Network-free: the TLS code hands DER bytes to this module. Unknown values are ``None``
-(never ``0`` or ``""``). Field names are final in Phase 5 (architecture §7).
+(never ``0`` or ``""``). Field names: architecture, "TLS check".
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives.asymmetric import dsa, ec, ed448, ed25519, r
 from cryptography.hazmat.primitives.serialization.pkcs7 import serialize_certificates
 from cryptography.x509.oid import AuthorityInformationAccessOID
 
-# A leaf certificate larger than this is refused (architecture §6: peer certificate size capped).
+# A leaf certificate larger than this is refused.
 MAX_DER_BYTES = 64 * 1024
 # Chains longer than this are cut (stored and shown): real chains have 2-4 certificates.
 MAX_CHAIN_LENGTH = 10
@@ -134,7 +134,7 @@ def parse_leaf(der: bytes) -> LeafInfo:
     )
 
 
-# -- details (architecture §7) -------------------------------------------------------------
+# -- details ---------------------------------------------------------------------------------
 
 
 def _iso(value: datetime) -> str:
@@ -198,7 +198,7 @@ def chain_certs(ders: list[bytes] | tuple[bytes, ...]) -> tuple[ChainCert, ...]:
 def details(
     leaf_der: bytes, presented: tuple[ChainCert, ...], verified: tuple[ChainCert, ...]
 ) -> dict[str, Any]:
-    """`details_json` of a check (architecture §7). Unknown values are None."""
+    """`details_json` of a check (architecture, "TLS check"). Unknown values are None."""
     cert = load(leaf_der)
     leaf = parse_leaf(leaf_der)
     oid = leaf.signature_algorithm_oid
@@ -234,7 +234,7 @@ def pkcs7(chain: tuple[ChainCert, ...]) -> bytes:
     return serialize_certificates(certs, serialization.Encoding.DER)
 
 
-# -- custom CA upload (D47) -----------------------------------------------------------------
+# -- custom CA upload -----------------------------------------------------------------
 
 MAX_CUSTOM_CAS = 5
 _PEM_MARKER = b"-----BEGIN CERTIFICATE-----"

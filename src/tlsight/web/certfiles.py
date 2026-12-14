@@ -1,4 +1,4 @@
-"""Certificate downloads built with the standard library (web has no `cryptography`, D13).
+"""Certificate downloads built with the standard library (web has no `cryptography`).
 
 PEM is base64 of the DER stored by the worker; PKCS#7 is built by the worker and stored per
 chain; the ZIP bundles every format. File names: host (unsafe characters replaced), what it

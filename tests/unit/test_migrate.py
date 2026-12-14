@@ -71,7 +71,7 @@ def test_empty_db_to_latest(db_path):
 
 
 def test_upgrade_from_001_keeps_data_and_backs_up(db_path, tmp_path):
-    """The real host runs 001 with data (D46): 002 is applied after a backup."""
+    """The real host runs 001 with data: 002 is applied after a backup."""
     migrate(db_path, load_migrations()[:1])
     endpoint_id = _add_endpoint(db_path)
 
@@ -201,7 +201,7 @@ def test_gaps_are_refused(tmp_path):
 
 @pytest.mark.skipif(os.getuid() == 0, reason="root ignores directory permissions")
 def test_web_reads_from_read_only_directory(tmp_path):
-    """DELETE journal: a read-only mount needs no -wal/-shm files (architecture §8)."""
+    """DELETE journal: a read-only mount needs no -wal/-shm files (architecture, "Data")."""
     data = tmp_path / "data"
     data.mkdir()
     path = str(data / "app.db")

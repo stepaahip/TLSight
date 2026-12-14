@@ -88,7 +88,7 @@ def insert_check(
 def _store_chain(
     conn: sqlite3.Connection, check_id: int, kind: str, chain: tuple[ChainCert, ...], now: str
 ) -> None:
-    """Certificates deduplicated by fingerprint, one PKCS#7 per distinct chain (D25)."""
+    """Certificates deduplicated by fingerprint, one PKCS#7 per distinct chain."""
     for position, cert in enumerate(chain):
         conn.execute(
             "INSERT OR IGNORE INTO certificates"
@@ -123,7 +123,7 @@ def _store_chain(
 
 
 def delete_checks_before(conn: sqlite3.Connection, cutoff: str) -> int:
-    """Retention (CHECK_RETENTION_DAYS, D46): old checks, then unused certificates and chains.
+    """Retention (CHECK_RETENTION_DAYS): old checks, then unused certificates and chains.
 
     The latest check of every endpoint is kept whatever its age, so the table never loses
     an endpoint's current state.
@@ -260,7 +260,7 @@ def record_start(
 
 
 def record_settings(conn: sqlite3.Connection, settings_json: str, email_alerts: bool) -> None:
-    """Effective settings for the Settings page and the email state (roadmap D52)."""
+    """Effective settings for the Settings page and the email state."""
     conn.execute(
         "UPDATE worker_status SET settings_json = ?, email_alerts = ? WHERE id = 1",
         (settings_json, int(email_alerts)),
@@ -281,7 +281,7 @@ def record_cycle(
     )
 
 
-# -- endpoints (request files, step 2e) ---------------------------------------------------
+# -- endpoints (request files) ---------------------------------------------------
 
 
 def find_endpoint(
@@ -297,7 +297,7 @@ def find_endpoint(
 def insert_endpoint(
     conn: sqlite3.Connection, host: str, port: int, connect_ip: str | None, now: str
 ) -> tuple[int, bool]:
-    """Insert an endpoint. Returns (id, created); a duplicate returns the existing id (D26).
+    """Insert an endpoint. Returns (id, created); a duplicate returns the existing id.
 
     The unique index is authoritative; the lookup first only avoids an IntegrityError.
     """
@@ -343,7 +343,7 @@ def count_endpoints(conn: sqlite3.Connection) -> int:
 
 
 def next_unchecked_endpoint(conn: sqlite3.Connection) -> Endpoint | None:
-    """The oldest enabled endpoint without any check (imported rows, roadmap D43)."""
+    """The oldest enabled endpoint without any check (imported rows)."""
     row = conn.execute(
         "SELECT id, host, port, connect_ip, enabled FROM endpoints e"
         " WHERE enabled = 1 AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.endpoint_id = e.id)"
@@ -352,7 +352,7 @@ def next_unchecked_endpoint(conn: sqlite3.Connection) -> Endpoint | None:
     return _endpoint(row) if row else None
 
 
-# -- custom CA per endpoint (D47) -----------------------------------------------------------
+# -- custom CA per endpoint -----------------------------------------------------------
 
 
 def set_endpoint_cas(

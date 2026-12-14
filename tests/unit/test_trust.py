@@ -1,4 +1,4 @@
-"""Phase 5: presented and verified chains, trust status, details, storage, retention.
+"""Presented and verified chains, trust status, details, storage, retention.
 
 A local CA (root → intermediate → leaf) is generated per test module; the local TLS server
 sends leaf + intermediate. The checker's connections are redirected to 127.0.0.1.
@@ -296,7 +296,7 @@ def test_retention_keeps_latest_and_removes_unused_certificates(monkeypatch, pki
         assert count(conn, "chain_bundles") == 0
 
 
-# -- custom CA per endpoint (D47) -----------------------------------------------------------
+# -- custom CA per endpoint -----------------------------------------------------------
 
 
 def test_custom_ca_only(monkeypatch, pki):

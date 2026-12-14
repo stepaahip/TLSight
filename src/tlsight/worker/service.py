@@ -1,9 +1,9 @@
 """Worker operations: check an endpoint, run a cycle, deliver alerts.
 
 A check, its alert state and any new alert are written in one transaction; emails are sent
-after the commit and recorded in `alerts_sent` (architecture §9). A failed send stays pending
+after the commit and recorded in `alerts_sent` (architecture, "Alerts"). A failed send stays pending
 and is retried (end of every cycle and every 5 minutes) for ALERT_RETRY_WINDOW after the alert
-was queued, then marked failed with an ERROR (roadmap D49); a sent alert is never sent again.
+was queued, then marked failed with an ERROR; a sent alert is never sent again.
 """
 
 from __future__ import annotations
@@ -25,9 +25,9 @@ from tlsight.worker.targets import TargetPolicy
 
 log = logging.getLogger("tlsight.worker")
 
-ALERT_RETRY_WINDOW = timedelta(hours=24)  # D49
+ALERT_RETRY_WINDOW = timedelta(hours=24)
 
-# (host, port, connect_ip, policy, timeouts, *, cadata) -> result; cadata: custom CA (D47).
+# (host, port, connect_ip, policy, timeouts, *, cadata) -> result; cadata: custom CA.
 type Checker = Callable[..., CheckResult]
 type Sender = Callable[[SmtpConfig, str, str], None]
 
@@ -38,12 +38,12 @@ class Worker:
     check: Checker = run_check
     send: Sender = mailer.send
     # The process environment the configuration was loaded from; Settings page values are
-    # applied on top of it (roadmap D52). env_config: the configuration without them.
+    # applied on top of it. env_config: the configuration without them.
     env: Mapping[str, str] = field(default_factory=dict)
     env_config: WorkerConfig | None = None
     policy: TargetPolicy = field(init=False)
     timeouts: Timeouts = field(init=False)
-    # Checks asked for from the main page (D53), run one per loop tick in the background.
+    # Checks asked for from the main page, run one per loop tick in the background.
     # In memory only: a restart drops the queue (the next cycle checks everything anyway).
     check_queue: deque[int] = field(init=False, default_factory=deque)
 
@@ -96,7 +96,7 @@ class Worker:
                 log.info("event=check_skipped endpoint_id=%s reason=disabled", endpoint.id)
                 return None
             check_id = store.insert_check(conn, endpoint.id, checked_at, trigger, result)
-            if current.enabled:  # disabled endpoints send no alerts (D38)
+            if current.enabled:  # disabled endpoints send no alerts
                 previous = store.load_alert_state(conn, endpoint.id)
                 observation = Observation(
                     ok=result.ok,
@@ -163,7 +163,7 @@ class Worker:
         return check_id
 
     def delete_old_checks(self) -> int:
-        """Retention (D46): checks older than CHECK_RETENTION_DAYS, except each endpoint's
+        """Retention: checks older than CHECK_RETENTION_DAYS, except each endpoint's
         latest; unused certificates and chains go with them."""
         cutoff = to_iso(utc_now() - timedelta(days=self.config.check_retention_days))
         with connect_rw(self.config.db_path) as conn:
@@ -199,7 +199,7 @@ class Worker:
 
     def check_unchecked(self) -> bool:
         """Check the oldest enabled endpoint that has no check yet (CSV import adds rows
-        without checking them, roadmap D43). Returns True when one was checked."""
+        without checking them). Returns True when one was checked."""
         with connect_rw(self.config.db_path) as conn:
             endpoint = store.next_unchecked_endpoint(conn)
         if endpoint is None:
@@ -215,7 +215,7 @@ class Worker:
         """Check every enabled endpoint once; stop between endpoints when asked.
 
         `between` runs after each endpoint: the loop passes request processing, so UI requests
-        are answered during a long cycle (step 2e). A disabled or deleted endpoint is skipped.
+        are answered during a long cycle. A disabled or deleted endpoint is skipped.
         """
         started = to_iso(utc_now())
         with connect_rw(self.config.db_path) as conn:

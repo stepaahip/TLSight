@@ -1,8 +1,8 @@
 """Worker process: `python -m tlsight.worker`.
 
 Startup: config → logging → first log line → migrations → worker_status → Settings page values
-on top of the environment (roadmap D52) → warnings.
-Loop (no APScheduler, architecture §3): every second touch the heartbeat file and process
+on top of the environment → warnings.
+Loop (no APScheduler, architecture, "Overview"): every second touch the heartbeat file and process
 request files (also between endpoints of a cycle); every CHECK_INTERVAL_SECONDS run a check
 cycle; retry pending alerts.
 SIGTERM/SIGINT: the current check finishes, then the process exits.
@@ -39,7 +39,7 @@ HEARTBEAT_FILE = Path("/tmp/worker-heartbeat")  # noqa: S108 - tmpfs in the cont
 TICK_SECONDS = 1.0
 DB_HEARTBEAT_SECONDS = 30.0
 ALERT_RETRY_SECONDS = 300.0
-RETENTION_SECONDS = 86400.0  # old checks are deleted once a day (D46), first right after start
+RETENTION_SECONDS = 86400.0  # old checks are deleted once a day, first right after start
 
 
 class Loop:
@@ -59,7 +59,7 @@ class Loop:
         self.process_requests = process_requests or (lambda: None)
         now = clock()
         # The next cycle is computed from the current interval each tick, so a new interval
-        # from the Settings page applies to the running wait (roadmap D52).
+        # from the Settings page applies to the running wait.
         self.cycle_base = (
             now - worker.config.check_interval_seconds if worker.config.run_on_startup else now
         )
@@ -77,7 +77,7 @@ class Loop:
 
         Runs every tick and between endpoints of a cycle, so a long cycle stays healthy and
         UI requests are answered during it. Imported endpoints are checked one per call, so
-        requests are never blocked behind a whole import (roadmap D43).
+        requests are never blocked behind a whole import.
         """
         now = self.clock()
         self.heartbeat_file.touch()
@@ -86,7 +86,7 @@ class Loop:
                 store.record_heartbeat(conn, to_iso(utc_now()))
             self.next_db_heartbeat = now + DB_HEARTBEAT_SECONDS
         self.process_requests()
-        # Queued manual checks (D53) first, then imported endpoints without a check (D43).
+        # Queued manual checks first, then imported endpoints without a check.
         self.backlog = self.worker.check_queued() or self.worker.check_unchecked()
 
     def tick(self) -> None:
@@ -174,7 +174,7 @@ def _backup_command(config: WorkerConfig, command: str, file: str | None) -> int
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
-    env = dict(os.environ)  # Settings page values are applied on top of it (roadmap D52)
+    env = dict(os.environ)  # Settings page values are applied on top of it
     try:
         config: WorkerConfig = load_worker_config(env)
     except ConfigError as exc:
@@ -185,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command in ("backup", "restore"):
         return _backup_command(config, args.command, getattr(args, "file", None))
     # The lock comes before the log files: a second worker must not write to worker.log
-    # (one writing process per file, architecture §11), so it reports to stderr only.
+    # (one writing process per file, architecture, "Logging"), so it reports to stderr only.
     try:
         with worker_lock(config.db_path):
             return _start(config, env)
@@ -214,7 +214,7 @@ def _start(config: WorkerConfig, env: Mapping[str, str]) -> int:
 def _apply_settings(
     env_config: WorkerConfig, env: Mapping[str, str]
 ) -> tuple[WorkerConfig, dict[str, str]]:
-    """Settings page values on top of the environment (D52). If they no longer fit the
+    """Settings page values on top of the environment. If they no longer fit the
     environment (e.g. it changed), the environment alone applies and the page says why."""
     with connect_rw(env_config.db_path) as conn:
         overrides = settings.load(conn)
