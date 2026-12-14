@@ -33,7 +33,7 @@ What each release delivers and what is planned next. Changes in detail are in
   reporting, SonarQube Cloud quality gate.
 - [x] Release candidate `v1.0.0-rc.2`: images signed with cosign and built natively for arm64,
   Trivy results in the Security tab.
-- [ ] `v1.0.0`.
+- [x] `v1.0.0`: first public release.
 
 ## After 1.0
 
