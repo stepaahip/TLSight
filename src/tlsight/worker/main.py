@@ -35,7 +35,9 @@ from tlsight.worker.service import Worker
 
 log = logging.getLogger("tlsight.worker")
 
-HEARTBEAT_FILE = Path("/tmp/worker-heartbeat")  # noqa: S108 - tmpfs in the container; health check reads its age
+# /tmp is the container's private tmpfs (read-only root filesystem); the health check reads
+# the file's age.
+HEARTBEAT_FILE = Path("/tmp/worker-heartbeat")  # noqa: S108  # NOSONAR
 TICK_SECONDS = 1.0
 DB_HEARTBEAT_SECONDS = 30.0
 ALERT_RETRY_SECONDS = 300.0

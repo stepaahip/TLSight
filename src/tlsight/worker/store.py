@@ -23,7 +23,10 @@ class Endpoint:
 
 
 def _endpoint(row: sqlite3.Row) -> Endpoint:
-    return Endpoint(row["id"], row["host"], row["port"], row["connect_ip"], bool(row["enabled"]))
+    # sqlite3.Row is indexed by column name (connections use row_factory=sqlite3.Row).
+    endpoint_id, host, port = row["id"], row["host"], row["port"]  # NOSONAR
+    connect_ip, enabled = row["connect_ip"], row["enabled"]  # NOSONAR
+    return Endpoint(endpoint_id, host, port, connect_ip, bool(enabled))
 
 
 def enabled_endpoints(conn: sqlite3.Connection) -> list[Endpoint]:

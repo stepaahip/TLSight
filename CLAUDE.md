@@ -125,8 +125,5 @@ docs/                     architecture, roadmap, configuration, development, rel
 
 | Date | Rule dropped or changed | Reason | Owner decision |
 |---|---|---|---|
-| 2026-12-06 | SonarQube quality gate | Private repo; SonarQube Cloud is paid for private projects. Revisit if public | yes |
 | 2026-12-06 | Starlette `TrustedHostMiddleware` → Flask `TRUSTED_HOSTS` | Keep Flask (fewer changes, same control) | yes |
-| 2026-12-11 | Image signing (cosign) in releases | Keyless signing writes the repository name to Sigstore's public log; the repository is private until a release candidate. `release.yml` signs automatically once it is public  | yes |
-| 2026-12-07 | GitHub rulesets / branch protection and Code scanning (SARIF upload) | GitHub Free does not provide them for private repos. Instead: SARIF as a workflow artifact, Trivy table in the job summary, merge to `main` only with green CI. Revisit if the plan or visibility changes | yes |
 | 2026-12-13 | Logs on a host bind mount `./logs/<component>` → a named volume per component (`logs-web`, `logs-worker`) | Docker creates a missing bind source as root, so a clean start failed for every user who skipped the `sudo install` step; named volumes get the image's owner (UID 10001) for any host user. Files, rotation and one volume per component stay | yes |

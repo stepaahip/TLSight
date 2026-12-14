@@ -47,6 +47,16 @@ SECURITY_HEADERS = {
 }
 
 
+def _log_safe(value: str | None, limit: int = 200) -> str:
+    """A client-supplied value for the access log, on one line: control characters (line
+    breaks included) and quotes are escaped, so a request cannot forge or split log lines."""
+    if value is None:
+        return "-"
+    text = value[:limit].replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n")
+    text = text.replace('"', '\\"')
+    return "".join(ch if ch.isprintable() else f"\\x{ord(ch):02x}" for ch in text)
+
+
 def _error(message: str, status: int, **extra: Any) -> tuple[Response, int]:
     return jsonify({"error": message, **extra}), status
 
@@ -78,7 +88,9 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
         setup_access_log(config.log, "access.log")
         log_startup(log, "web", build)
 
-    app = Flask(__name__, template_folder="templates", static_folder="static")
+    # No cookies or sessions to steal. Cross-site requests are blocked by the required
+    # X-Requested-By header and JSON body on every state-changing route, plus TRUSTED_HOSTS.
+    app = Flask(__name__, template_folder="templates", static_folder="static")  # NOSONAR
     app.config.update(
         TRUSTED_HOSTS=list(config.trusted_hosts),
         MAX_CONTENT_LENGTH=ipc.MAX_FILE_BYTES,
@@ -149,9 +161,9 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
         # Path only (no query string); the client is edge, X-Forwarded-For has the browser.
         access_log.info(
             'client=%s method=%s path="%s" status=%s bytes=%s duration_ms=%s',
-            request.headers.get("X-Forwarded-For", request.remote_addr),
-            request.method,
-            request.path[:200],
+            _log_safe(request.headers.get("X-Forwarded-For", request.remote_addr), 100),
+            _log_safe(request.method, 10),
+            _log_safe(request.path),
             response.status_code,
             response.calculate_content_length() if not response.is_streamed else "-",
             int((time.monotonic() - g.get("started", time.monotonic())) * 1000),

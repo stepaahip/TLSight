@@ -37,7 +37,8 @@ DEFAULT_TRUSTED_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 DEFAULT_ALLOWED_PORTS = (443, 8443)
 DEFAULT_ALERT_THRESHOLDS_DAYS = (30, 14, 7, 1)
 # Compose network subnets; Compose passes the same values to the worker.
-DEFAULT_DOCKER_SUBNETS = ("192.168.250.0/24", "192.168.251.0/24", "192.168.252.0/24")
+# Defaults of APP_SUBNET, FRONTEND_SUBNET and EGRESS_SUBNET in docker-compose.yml.
+DEFAULT_DOCKER_SUBNETS = ("192.168.250.0/24", "192.168.251.0/24", "192.168.252.0/24")  # NOSONAR
 # Path of the Docker secret file, not a secret itself.
 DEFAULT_SMTP_PASSWORD_FILE = "/run/secrets/smtp_password"  # noqa: S105
 # No plain-text mode: alerts and the SMTP password always travel over TLS.

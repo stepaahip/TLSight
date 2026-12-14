@@ -579,6 +579,20 @@ def test_access_log_line(env, caplog):
     assert "secret" not in line
 
 
+def test_access_log_cannot_be_forged_by_the_client(env, caplog):
+    """Line breaks, quotes and control characters from the request stay on one escaped line."""
+    client, _, _ = env
+    forged = '1.2.3.4" method=GET path="/x" status=200\x1b[31m'
+
+    with caplog.at_level(logging.INFO, logger="tlsight.access"):
+        client.get('/no"such%0Apath', headers={"X-Forwarded-For": forged})
+
+    [line] = [r.getMessage() for r in caplog.records if r.name == "tlsight.access"]
+    assert not any(ch in line for ch in "\r\n\x1b")
+    assert line.startswith('client=1.2.3.4\\" method=GET path=\\"/x\\" status=200\\x1b[31m ')
+    assert 'path="/no\\"such\\npath" status=404' in line
+
+
 def test_about_page_and_footer(env):
     client, _, _ = env
 

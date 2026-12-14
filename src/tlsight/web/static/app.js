@@ -164,11 +164,11 @@ function renderRow(ep, index) {
   const toggle = el("div", { class: "toggle", role: "group", "aria-label": "Enabled" },
     el("button", {
       type: "button", class: "btn btn-sm btn-on", "aria-pressed": String(ep.enabled),
-      disabled: busy, onclick: () => { if (!ep.enabled) setEnabled(ep, true); },
+      disabled: busy, onclick: () => { if (!ep.enabled) runAsync(setEnabled(ep, true)); },
     }, "On"),
     el("button", {
       type: "button", class: "btn btn-sm btn-off", "aria-pressed": String(!ep.enabled),
-      disabled: busy, onclick: () => { if (ep.enabled) setEnabled(ep, false); },
+      disabled: busy, onclick: () => { if (ep.enabled) runAsync(setEnabled(ep, false)); },
     }, "Off"));
 
   const actions = el("div", { class: "actions" },
@@ -218,7 +218,7 @@ function render() {
   for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);  // deleted meanwhile
   const columns = document.querySelectorAll("thead th").length;
   $("tbody").replaceChildren(...(allEndpoints.length
-    ? items.map(renderRow)
+    ? items.map((ep, index) => renderRow(ep, index))
     : [el("tr", {}, el("td", { colspan: String(columns), class: "table-empty" },
       "No endpoints yet: add one above or import a CSV file"))]));
   updateSelection(items);
@@ -680,18 +680,18 @@ $("importBtn").addEventListener("click", () => $("importFile").click());
 $("importFile").addEventListener("change", (event) => {
   const file = event.target.files[0];
   event.target.value = "";  // the same file can be chosen again
-  if (file) importCsv(file);
+  if (file) runAsync(importCsv(file));
 });
 
 // Faster refresh while imported endpoints wait for their first check or queued
 // checks wait for their result.
 setInterval(() => {
-  if ((watched.size || rechecks.size) && !document.hidden && pending.size === 0) loadEndpoints();
+  if ((watched.size || rechecks.size) && !document.hidden && pending.size === 0) runAsync(loadEndpoints());
 }, WATCH_MS);
 
 // Auto-refresh; skipped while the tab is hidden or an action is running.
 setInterval(() => {
-  if (!document.hidden && pending.size === 0) loadEndpoints();
+  if (!document.hidden && pending.size === 0) runAsync(loadEndpoints());
 }, REFRESH_MS);
 
-loadEndpoints();
+runAsync(loadEndpoints());

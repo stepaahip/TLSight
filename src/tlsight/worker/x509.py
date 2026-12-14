@@ -31,8 +31,8 @@ _SIGNATURE_NAMES = {
     "1.2.840.10045.4.3.2": "ecdsa-with-SHA256",
     "1.2.840.10045.4.3.3": "ecdsa-with-SHA384",
     "1.2.840.10045.4.3.4": "ecdsa-with-SHA512",
-    "1.3.101.112": "Ed25519",
-    "1.3.101.113": "Ed448",
+    "1.3.101.112": "Ed25519",  # NOSONAR - an OID, not an IP address
+    "1.3.101.113": "Ed448",  # NOSONAR - an OID, not an IP address
 }
 
 

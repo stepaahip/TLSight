@@ -121,10 +121,10 @@ def describe_error(exc: BaseException) -> str:
 def _reading_context() -> ssl.SSLContext:
     """Context that accepts any certificate, used only to read it (CLAUDE.md security rules)."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.check_hostname = False
+    context.check_hostname = False  # NOSONAR - reading handshake only, see below
     # CERT_NONE on purpose: this handshake only reads the certificate; trust status comes
     # from a separate verifying handshake and is never derived from this one.
-    context.verify_mode = ssl.CERT_NONE
+    context.verify_mode = ssl.CERT_NONE  # NOSONAR - reading handshake only, see above
     return context
 
 
