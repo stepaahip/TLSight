@@ -10,7 +10,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-__version__ = "1.0.0-rc.2"
+__version__ = "1.0.0"
 
 PROJECT_URL = "https://github.com/stepaahip/tlsight"
 COPYRIGHT_HOLDER = "stepaahip"
