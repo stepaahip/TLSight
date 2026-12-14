@@ -585,8 +585,10 @@ Backup and restore (MVP criterion 6, D49):
       `--remove` works.
 - [x] Owner's host: clean start with empty volumes (`down -v`) and the log volumes; email off
       by default, Settings page and main page header. Confirmed by the owner (2026-12-13).
-- [ ] Owner's host: SMTP password set with `docker compose run --rm smtp-password`, email
-      switched on, test email received.
+- [x] Owner's host: SMTP password set with `docker compose run --rm smtp-password`, email
+      switched on, test email received. Confirmed by the owner (2026-12-13).
+- [x] Documentation refreshed for the release (README, SECURITY, architecture, configuration,
+      operations, metrics); the owner rereads it before the tag.
 - [ ] `v1.0.0-rc.1` (private): the pipeline end to end; pull on the owner's host.
 - [ ] Before each release tag: the owner rereads the documentation and READMEs.
 - [ ] Going public at a release candidate (`docs/releasing.md`), then a signed rc.
