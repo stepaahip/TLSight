@@ -50,8 +50,9 @@ In order of priority:
    certificates in CT logs, and SPF, DMARC and MTA-STS for mail domains.
 7. **More options:** notification channels such as Slack and webhooks, alert thresholds per
    endpoint, checks of STARTTLS services (SMTP, IMAP).
+8. **Kubernetes deployment** with a Helm chart.
 
 ## Not planned
 
-- Thousands of endpoints, an external database server or Kubernetes deployment.
+- Thousands of endpoints or an external database server.
 - Changing anything on the monitored hosts: TLSight only reads their certificates.
