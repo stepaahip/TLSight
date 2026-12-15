@@ -2,6 +2,11 @@
 
 <p align="center"><img src="docs/assets/logo.svg" alt="TLSight" height="72"></p>
 
+[![CI](https://github.com/stepaahip/tlsight/actions/workflows/ci.yml/badge.svg)](https://github.com/stepaahip/tlsight/actions/workflows/ci.yml)
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=stepaahip_tlsight&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=stepaahip_tlsight)
+[![Release](https://img.shields.io/github/v/release/stepaahip/tlsight)](https://github.com/stepaahip/tlsight/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **TLS certificate expiry and trust monitor.**
 
 A small self-hosted service that watches the TLS certificates of a handful of endpoints
