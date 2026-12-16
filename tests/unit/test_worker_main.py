@@ -1,5 +1,6 @@
 import sqlite3
 import threading
+import time
 from contextlib import closing
 
 import pytest
@@ -8,7 +9,7 @@ from tlsight.common.config import WorkerConfig
 from tlsight.common.db import connect_rw
 from tlsight.worker import main as worker_main
 from tlsight.worker import store
-from tlsight.worker.main import Loop
+from tlsight.worker.main import Loop, suspend_aware_clock
 from tlsight.worker.migrate import BACKUPS_KEPT, backup, migrate
 
 
@@ -90,6 +91,23 @@ def test_cycle_on_startup_then_every_interval(db, tmp_path):
     assert worker.cycles == 2
     assert len(requests) == 3
     assert (tmp_path / "heartbeat").exists()
+
+
+def test_cycle_due_during_sleep_runs_at_once(db, tmp_path):
+    loop, worker, clock, _ = make_loop(db, tmp_path)
+    loop.tick()
+
+    clock.now += 4 * 3600  # the host slept through the planned cycle
+    loop.tick()
+
+    assert worker.cycles == 2
+
+
+def test_default_clock_counts_suspended_time():
+    worker = FakeWorker(WorkerConfig(db_path=":memory:"))
+
+    assert Loop(worker).clock is suspend_aware_clock
+    assert abs(suspend_aware_clock() - time.clock_gettime(time.CLOCK_BOOTTIME)) < 1
 
 
 def test_no_cycle_on_startup_when_disabled(db, tmp_path):

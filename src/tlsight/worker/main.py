@@ -44,13 +44,22 @@ ALERT_RETRY_SECONDS = 300.0
 RETENTION_SECONDS = 86400.0  # old checks are deleted once a day, first right after start
 
 
+def suspend_aware_clock() -> float:
+    """Seconds that keep counting while the host sleeps (CLOCK_BOOTTIME on Linux).
+
+    time.monotonic stops during suspend, so a cycle due during a laptop's sleep would be
+    pushed back by the whole sleep time. This clock makes it run right after wake-up.
+    """
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
 class Loop:
     def __init__(
         self,
         worker: Worker,
         *,
         stop: threading.Event | None = None,
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], float] = suspend_aware_clock,
         heartbeat_file: Path = HEARTBEAT_FILE,
         process_requests: Callable[[], object] | None = None,
     ) -> None:
