@@ -12,6 +12,10 @@ A release is a git tag `vX.Y.Z` on `main`. Its section below becomes the GitHub 
 
 - The page header and footer show only the version. The commit is on the About page.
 
+### Fixed
+
+- A check cycle that was due while the host was asleep runs right after wake-up.
+
 ## [1.0.0] - 2026-12-14
 
 First public release.
