@@ -14,5 +14,5 @@ def test_commit_is_shortened():
     info = build_info({"GIT_COMMIT": "0123456789abcdef0123", "BUILD_DATE": "2026-12-08"})
 
     assert info.commit == "0123456789ab"
-    assert info.display() == f"v{__version__} (0123456789ab)"
+    assert info.display() == f"v{__version__}"
     assert info.build_date == "2026-12-08"

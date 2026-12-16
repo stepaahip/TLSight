@@ -24,8 +24,8 @@ class BuildInfo:
     build_date: str | None
 
     def display(self) -> str:
-        """`v0.2.0-dev (abc1234)` or `v0.2.0-dev`."""
-        return f"v{self.version} ({self.commit})" if self.commit else f"v{self.version}"
+        """`v1.0.0`: the version shown in the UI (the commit is on the About page)."""
+        return f"v{self.version}"
 
 
 def build_info(env: Mapping[str, str] | None = None) -> BuildInfo:

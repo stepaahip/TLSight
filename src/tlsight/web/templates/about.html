@@ -48,6 +48,7 @@
     <h2>This installation</h2>
     <dl class="facts">
       <dt>Version</dt><dd>{{ app_version }}</dd>
+      {% if app_commit %}<dt>Commit</dt><dd><code>{{ app_commit }}</code></dd>{% endif %}
       <dt>Email alerts</dt>
       <dd id="emailAlerts">{% if email_alerts is none %}unknown (the worker has not reported yet){% elif email_alerts %}on{% else %}off
         <div class="muted small">Please set <code>SMTP_*</code> in <code>.env</code>

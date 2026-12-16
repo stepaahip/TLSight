@@ -193,6 +193,7 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
         years = str(FIRST_YEAR) if year <= FIRST_YEAR else f"{FIRST_YEAR}\u2013{year}"  # en dash
         return {
             "app_version": build.display(),
+            "app_commit": build.commit or "",
             "project_url": PROJECT_URL,
             "copyright": f"© {years} {COPYRIGHT_HOLDER}",
             "theme": page_theme(),

@@ -611,6 +611,21 @@ def test_about_page_and_footer(env):
         assert f"v{__version__}" in page
 
 
+def test_commit_only_on_the_about_page(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_COMMIT", "abc1234")
+    db = str(tmp_path / "app.db")
+    migrate(db)
+    config = WebConfig(db_path=db, ipc_dir=str(tmp_path / "ipc"), trusted_hosts=("localhost",))
+    client = create_app(config, configure_logging=False).test_client()
+
+    index = client.get("/").get_data(as_text=True)
+    about = client.get("/about").get_data(as_text=True)
+
+    assert f"v{__version__}" in index
+    assert "abc1234" not in index
+    assert "<dt>Commit</dt><dd><code>abc1234</code></dd>" in about
+
+
 def test_about_requires_trusted_host(env):
     client, _, _ = env
 
