@@ -213,6 +213,7 @@ function renderRow(ep, index) {
 }
 
 function render() {
+  $("searchClear").hidden = !$("searchInput").value;
   const items = visibleEndpoints();
   const ids = new Set(allEndpoints.map((ep) => ep.id));
   for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);  // deleted meanwhile
@@ -656,6 +657,18 @@ document.querySelectorAll(".sort-btn").forEach((btn) => {
   });
 });
 $("searchInput").addEventListener("input", render);
+function clearSearch() {
+  $("searchInput").value = "";
+  render();
+  $("searchInput").focus();
+}
+$("searchClear").addEventListener("click", clearSearch);
+$("searchInput").addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && $("searchInput").value) {
+    event.preventDefault();
+    clearSearch();
+  }
+});
 $("selectAll").addEventListener("change", (event) => {
   for (const ep of visibleEndpoints()) {
     if (event.target.checked) selected.add(ep.id); else selected.delete(ep.id);

@@ -77,8 +77,12 @@
 
   <section class="card">
     <div class="table-toolbar">
-      <input id="searchInput" type="search" class="input input-sm search"
-             placeholder="Search host, IP, subject, issuer, error…" aria-label="Search">
+      <div class="search">
+        <input id="searchInput" type="search" class="input input-sm"
+               placeholder="Search host, IP, subject, issuer, error…" aria-label="Search">
+        <button type="button" class="search-clear" id="searchClear" hidden
+                title="Clear the search (Esc)" aria-label="Clear the search">×</button>
+      </div>
       <button type="button" class="btn btn-outline btn-sm" id="checkAllBtn"
               title="Check every enabled endpoint now, in the background">Check all</button>
     </div>

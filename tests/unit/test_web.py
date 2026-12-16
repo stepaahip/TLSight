@@ -626,6 +626,14 @@ def test_commit_only_on_the_about_page(tmp_path, monkeypatch):
     assert "<dt>Commit</dt><dd><code>abc1234</code></dd>" in about
 
 
+def test_search_has_a_clear_button(env):
+    client, _, _ = env
+
+    html = client.get("/").get_data(as_text=True)
+
+    assert re.search(r'<button type="button" class="search-clear" id="searchClear" hidden', html)
+
+
 def test_about_requires_trusted_host(env):
     client, _, _ = env
 

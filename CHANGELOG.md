@@ -8,6 +8,10 @@ A release is a git tag `vX.Y.Z` on `main`. Its section below becomes the GitHub 
 
 ## [Unreleased]
 
+### Added
+
+- A × button in the search field clears the search. Esc does the same.
+
 ### Changed
 
 - The page header and footer show only the version. The commit is on the About page.
