@@ -16,6 +16,7 @@ the docs, the code is the fact: report the difference, do not silently "fix" eit
 1. Before each step: say **what** and **why**, list open questions, wait for the answer.
 2. Work on `feature/<name>` branches; merge to `main` with `--no-ff` after local tests and a
    check on a real host. No release branches. SemVer tags `vX.Y.Z`.
+   Before every release candidate tag: `scripts/rc-checks.sh` passes (docs/releasing.md).
 3. Every finished item: tests, docs, `CHANGELOG.md` `[Unreleased]` (Keep a Changelog),
    `docs/roadmap.md` updated. Mark `[x]` **only when verified**; say how it was verified.
 4. Docs change in the same branch as the behaviour. Docs, CHANGELOG and release notes are

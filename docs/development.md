@@ -20,6 +20,7 @@ Without a local `venv`, the container helper is enough for everything:
 scripts/dev.sh                         # ruff check + format check + pytest with coverage
 scripts/dev.sh pytest -k config -q     # any command
 scripts/dev.sh ruff format .           # format in place
+scripts/rc-checks.sh                   # security checks of a running stack (docs/releasing.md)
 ```
 
 ## Running the stack from a checkout
@@ -86,8 +87,9 @@ Actions. Minor and patch updates are grouped, majors come separately. Python is 
 and HAProxy at the 3.4 LTS branch. TLSight's own images in `docker-compose.yml` are skipped,
 because the release commit sets them.
 
-Dependabot does **not** update the Trivy, gitleaks and Hadolint image digests in `ci.yml` and
-`release.yml` (`env:` values). Update them by hand, for example monthly:
+Dependabot does **not** update the tool image digests: Trivy, gitleaks and Hadolint in
+`ci.yml` and `release.yml` (`env:` values), ZAP and Nuclei in `scripts/rc-checks.sh`. Update
+them by hand, for example monthly:
 
 ```bash
 docker buildx imagetools inspect aquasec/trivy:<version> | grep -m1 Digest
