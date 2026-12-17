@@ -80,6 +80,8 @@ def test_index_has_csp_and_no_inline_code(env):
     assert r.status_code == 200
     assert "script-src 'self'" in r.headers["Content-Security-Policy"]
     assert r.headers["X-Frame-Options"] == "DENY"
+    assert r.headers["Cross-Origin-Embedder-Policy"] == "require-corp"
+    assert "camera=()" in r.headers["Permissions-Policy"]
     html = r.get_data(as_text=True)
     assert f"v{__version__}" in html
     assert re.search(r"<script(?![^>]*\bsrc=)", html) is None

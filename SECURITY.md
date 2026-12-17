@@ -29,6 +29,7 @@ Further controls:
   the worker validates every field.
 - State-changing requests need the `X-Requested-By` header. Every route checks the `Host`
   header against `TRUSTED_HOSTS`. The Content Security Policy allows no inline code.
+  A Permissions Policy turns off browser features the UI does not use.
 - At most `MAX_ENDPOINTS` (default 1000) endpoints. A CSV import has at most 500 rows and
   64 KiB, and every row is checked like a manual add. The CSV export neutralises cells that a
   spreadsheet would run as a formula.
