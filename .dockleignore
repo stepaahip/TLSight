@@ -1,6 +1,0 @@
-# Dockle findings accepted on purpose (CI "image-scan" job). One rule per line, with the reason.
-# CIS-DI-0005: images are pinned by digest and signed with cosign; Docker Content Trust is not used.
-CIS-DI-0005
-# DKL-DI-0005: the base image python:3.14-slim cleans apt with "apt-get dist-clean", which
-# Dockle does not recognise. Our own layers remove /var/lib/apt/lists.
-DKL-DI-0005

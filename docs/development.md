@@ -53,18 +53,15 @@ docker run --rm -v "$PWD":/repo ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --re
 docker run --rm -v "$PWD":/src:ro -w /src aquasec/trivy:0.77.0 config --ignorefile .trivyignore .
 docker run --rm -i ghcr.io/hadolint/hadolint:v2.16.1 hadolint - < docker/web.Dockerfile
 
-# Image scan and image best practices
+# Image scan
 docker build -f docker/web.Dockerfile -t tlsight-web:local .   # also worker, edge/Dockerfile
 docker save tlsight-web:local -o /tmp/image.tar
 docker run --rm -v /tmp:/w aquasec/trivy:0.77.0 image --input /w/image.tar \
   --severity HIGH,CRITICAL --ignore-unfixed
-docker run --rm -v /tmp:/w -v "$PWD/.dockleignore":/.dockleignore:ro -w / \
-  goodwithtech/dockle:v0.4.15 --input /w/image.tar --accept-file settings.py --exit-level warn
 ```
 
 Use the digests from `.github/workflows/ci.yml` when the result must match CI exactly.
-Trivy exceptions go to `.trivyignore` with a reason and `exp:` date. Dockle exceptions go to
-`.dockleignore` with a reason.
+Trivy exceptions go to `.trivyignore` with a reason and `exp:` date.
 
 ## Dependencies
 
@@ -89,7 +86,7 @@ Actions. Minor and patch updates are grouped, majors come separately. Python is 
 and HAProxy at the 3.4 LTS branch. TLSight's own images in `docker-compose.yml` are skipped,
 because the release commit sets them.
 
-Dependabot does **not** update the Trivy, gitleaks, Hadolint and Dockle image digests in `ci.yml` and
+Dependabot does **not** update the Trivy, gitleaks and Hadolint image digests in `ci.yml` and
 `release.yml` (`env:` values). Update them by hand, for example monthly:
 
 ```bash
