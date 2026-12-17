@@ -20,6 +20,11 @@ A release is a git tag `vX.Y.Z` on `main`. Its section below becomes the GitHub 
 
 - A check cycle that was due while the host was asleep runs right after wake-up.
 
+### Security
+
+- Responses carry a `Permissions-Policy` header that turns off browser features the UI does
+  not use (camera, microphone, geolocation and others), and `Cross-Origin-Embedder-Policy`.
+
 ## [1.0.0] - 2026-12-14
 
 First public release.

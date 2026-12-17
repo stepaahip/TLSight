@@ -8,8 +8,8 @@ access to the network, the database or the password.
 
 | Container | Does | Network | Database | Secrets |
 |---|---|---|---|---|
-| `edge` (HAProxy) | The only published port (`127.0.0.1:8080`), timeouts, request limits, security headers | `frontend` and the internal `app` | none | none |
-| `web` (Flask, Gunicorn) | UI, read API, `/metrics`, `/health`. Turns actions into request files | `app` only, no internet | read-only | none |
+| `edge` (HAProxy) | The only published port (`127.0.0.1:8080`), timeouts, request limits | `frontend` and the internal `app` | none | none |
+| `web` (Flask, Gunicorn) | UI, read API, `/metrics`, `/health`, security headers. Turns actions into request files | `app` only, no internet | read-only | none |
 | `worker` (Python) | Scheduled and requested checks, alerts, email, database changes | `egress`, outbound only | the only writer | SMTP password |
 
 ```text
