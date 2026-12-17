@@ -35,6 +35,17 @@ What each release delivers and what is planned next. Changes in detail are in
   Trivy results in the Security tab.
 - [x] `v1.0.0`: first public release.
 
+## Release 1.1
+
+- [x] Clear button and Esc for the search on the main page.
+- [x] A check cycle that was due while the host slept runs right after wake-up.
+- [x] `Permissions-Policy` and `Cross-Origin-Embedder-Policy` headers.
+- [ ] CI: Dockerfile lint (Hadolint) and image best practices (Dockle); images without
+  setuid and setgid programs.
+- [ ] Security checks of a running stack before each release candidate: OWASP ZAP baseline,
+  Nuclei and a check that each container can reach only what it needs.
+- [ ] `v1.1.0`.
+
 ## After 1.0
 
 In order of priority:

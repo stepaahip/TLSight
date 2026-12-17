@@ -24,6 +24,7 @@ A release is a git tag `vX.Y.Z` on `main`. Its section below becomes the GitHub 
 
 - Responses carry a `Permissions-Policy` header that turns off browser features the UI does
   not use (camera, microphone, geolocation and others), and `Cross-Origin-Embedder-Policy`.
+- The web and worker images contain no setuid or setgid programs.
 
 ## [1.0.0] - 2026-12-14
 
