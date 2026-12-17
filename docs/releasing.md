@@ -32,6 +32,23 @@ cosign verify ghcr.io/stepaahip/tlsight/web:X.Y.Z \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+## Security checks of a running stack
+
+`scripts/rc-checks.sh` builds the images from the checkout, starts them as a separate Compose
+project (own port, subnets and volumes) and removes it again at the end. It takes a few
+minutes and needs internet access for the tool images and the Nuclei templates.
+
+| Check | What passes |
+|---|---|
+| Container settings | Read-only root filesystem, all capabilities dropped, `no-new-privileges`, not privileged. Only edge publishes a port, on `127.0.0.1` |
+| Isolation | Inside each container: non-root, no capabilities, read-only root filesystem, no Docker socket. web cannot reach the internet, write the database or read secrets. The worker cannot reach web |
+| OWASP ZAP baseline | No FAIL and no WARN except the accepted rules in `scripts/rc-checks/zap-rules.tsv`, each with its reason |
+| Nuclei | No finding of severity low or higher. Out-of-band tests are off, so no data about the target leaves the host |
+
+The script exits with 0 only when every check passed. Settings: `RC_PORT` (default `18443`)
+and `RC_SUBNETS` (default `192.168.22`, for `.220`, `.221` and `.222`). The build replaces the
+local `tlsight-*:local` images, the same as `docker-compose.dev.yml`.
+
 ## Steps for a maintainer
 
 1. On a feature branch, make the release commit:
@@ -41,7 +58,10 @@ cosign verify ghcr.io/stepaahip/tlsight/web:X.Y.Z \
      `[Unreleased]` above it and the compare links at the end.
    - `docs/roadmap.md` marks the delivered items.
 2. Merge to `main` with `--no-ff` after green CI and a check on a real host.
-3. Tag and push:
+3. Before a release candidate (`vX.Y.Z-rc.N`), run `scripts/rc-checks.sh` on `main`. Every
+   check must pass. A final release needs the run too if the code changed after the last
+   release candidate.
+4. Tag and push:
 
    ```bash
    git checkout main && git pull --ff-only
@@ -49,6 +69,6 @@ cosign verify ghcr.io/stepaahip/tlsight/web:X.Y.Z \
    git push origin main vX.Y.Z
    ```
 
-4. Watch the Release workflow. Then install the release on a host from the two attached files
+5. Watch the Release workflow. Then install the release on a host from the two attached files
    and check that the UI shows `vX.Y.Z`.
-5. Set `__version__` to the next `-dev` version on the next feature branch.
+6. Set `__version__` to the next `-dev` version on the next feature branch.

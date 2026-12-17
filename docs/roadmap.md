@@ -40,8 +40,8 @@ What each release delivers and what is planned next. Changes in detail are in
 - [x] Clear button and Esc for the search on the main page.
 - [x] A check cycle that was due while the host slept runs right after wake-up.
 - [x] `Permissions-Policy` and `Cross-Origin-Embedder-Policy` headers.
-- [ ] CI: Dockerfile lint (Hadolint). Images without setuid and setgid programs.
-- [ ] Security checks of a running stack before each release candidate: OWASP ZAP baseline,
+- [x] CI: Dockerfile lint (Hadolint). Images without setuid and setgid programs.
+- [x] Security checks of a running stack before each release candidate: OWASP ZAP baseline,
   Nuclei and a check that each container can reach only what it needs.
 - [ ] `v1.1.0`.
 
