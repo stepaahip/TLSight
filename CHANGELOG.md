@@ -8,6 +8,8 @@ A release is a git tag `vX.Y.Z` on `main`. Its section below becomes the GitHub 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-18
+
 ### Added
 
 - **Logs** page with the newest 500 entries of the worker, web or access log, newest first,
@@ -85,5 +87,6 @@ First public release.
   and carry an SBOM.
 - `SECURITY.md` with the security model, known limitations and how to report a vulnerability.
 
-[Unreleased]: https://github.com/stepaahip/tlsight/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/stepaahip/tlsight/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/stepaahip/tlsight/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/stepaahip/tlsight/releases/tag/v1.0.0
