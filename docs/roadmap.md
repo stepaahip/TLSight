@@ -54,6 +54,8 @@ In order of priority:
    machines.
 2. **Automated backups** of the database with retention.
 3. **Endpoint groups** instead of one long list, possibly with alert recipients per group.
+   Pinned endpoints stay at the top of the list, in an order that can be changed by moving
+   them up and down.
 4. **Alert email templates:** edit the subject and body of each alert on the Settings page,
    with placeholders and a preview.
 5. **Domain security checks** shown on the endpoint page: CAA, DNSSEC, HSTS, unexpected
