@@ -41,6 +41,11 @@ volume: `logs-web` holds `app.log` and `access.log`, `logs-worker` holds `worker
 files survive container updates, while `docker compose logs` shows only the current
 container's output.
 
+The **Logs** page (button on the main page) shows the newest 500 entries of `worker.log`,
+`app.log` or `access.log`, newest first, with a minimum level, a search and a switch for the
+health checks in the access log. The level filter only hides entries: what is written depends
+on `LOG_LEVEL` (Settings page).
+
 ```bash
 docker compose logs -f worker web                       # recent output
 docker compose exec worker tail -f /logs/worker.log     # the file with its history

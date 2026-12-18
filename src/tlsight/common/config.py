@@ -204,6 +204,7 @@ class WebConfig:
     db_path: str = "/data/app.db"
     ipc_dir: str = "/ipc"
     log: LogConfig = field(default_factory=LogConfig)
+    worker_log_dir: str = "/logs-worker"  # the worker's log volume, read-only (log viewer)
     trusted_hosts: tuple[str, ...] = DEFAULT_TRUSTED_HOSTS
     max_pending_requests: int = 20
 
@@ -308,6 +309,7 @@ def load_web_config(env: Mapping[str, str] | None = None) -> WebConfig:
         db_path=e.abs_path("DB_PATH", "/data/app.db"),
         ipc_dir=e.abs_path("IPC_DIR", "/ipc"),
         log=_log_config(e),
+        worker_log_dir=e.abs_path("WORKER_LOG_DIR", "/logs-worker"),
         trusted_hosts=e.csv("TRUSTED_HOSTS", DEFAULT_TRUSTED_HOSTS, str.lower),
         max_pending_requests=e.int("MAX_PENDING_REQUESTS", 20, minimum=1, maximum=1000),
     )

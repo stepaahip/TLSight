@@ -15,7 +15,7 @@ import pytest
 from tests.unit.test_service import SMTP, FakeChecker, FakeSender, add
 from tlsight.common import ipc
 from tlsight.common.clock import utc_now
-from tlsight.common.config import WebConfig, WorkerConfig
+from tlsight.common.config import LogConfig, WebConfig, WorkerConfig
 from tlsight.common.db import connect_rw
 from tlsight.common.version import FIRST_YEAR, PROJECT_URL, BuildInfo, __version__
 from tlsight.web import app as app_module
@@ -634,6 +634,80 @@ def test_search_has_a_clear_button(env):
     html = client.get("/").get_data(as_text=True)
 
     assert re.search(r'<button type="button" class="search-clear" id="searchClear" hidden', html)
+
+
+@pytest.fixture
+def logs_client(tmp_path):
+    db = str(tmp_path / "app.db")
+    migrate(db)
+    web_logs, worker_logs = tmp_path / "logs-web", tmp_path / "logs-worker"
+    web_logs.mkdir()
+    worker_logs.mkdir()
+    (worker_logs / "worker.log").write_text(
+        "2026-12-17T20:24:07Z INFO tlsight.worker event=cycle_finish checked=1\n"
+        "2026-12-17T20:24:08Z ERROR tlsight.worker event=tick_failed\n"
+    )
+    (web_logs / "access.log").write_text(
+        '2026-12-17T20:24:09Z INFO tlsight.access client=1.2.3.4 method=GET path="/" status=200\n'
+    )
+    config = WebConfig(
+        db_path=db,
+        ipc_dir=str(tmp_path / "ipc"),
+        log=LogConfig(dir=str(web_logs)),
+        worker_log_dir=str(worker_logs),
+        trusted_hosts=("localhost",),
+    )
+    return create_app(config, configure_logging=False).test_client()
+
+
+def test_logs_api_returns_the_worker_log_newest_first(logs_client):
+    data = logs_client.get("/api/logs?source=worker").get_json()
+
+    assert data["source"] == "worker"
+    assert data["found"] is True
+    assert [e["level"] for e in data["entries"]] == ["ERROR", "INFO"]
+
+
+def test_logs_api_reads_the_access_log_and_reports_a_missing_file(logs_client):
+    assert (
+        logs_client.get("/api/logs?source=access")
+        .get_json()["entries"][0]["message"]
+        .startswith("client=1.2.3.4")
+    )
+    assert logs_client.get("/api/logs?source=web").get_json() == {
+        "source": "web",
+        "found": False,
+        "entries": [],
+    }
+
+
+@pytest.mark.parametrize(
+    "query", ["source=../../etc/passwd", "source=app.log", "limit=0", "limit=2001"]
+)
+def test_logs_api_rejects_other_sources_and_limits(logs_client, query):
+    r = logs_client.get(f"/api/logs?{query}")
+
+    assert r.status_code == 400
+
+
+def test_logs_page_and_link(logs_client):
+    page = logs_client.get("/logs")
+    index = logs_client.get("/").get_data(as_text=True)
+
+    assert page.status_code == 200
+    html = page.get_data(as_text=True)
+    assert re.search(r"<script(?![^>]*\bsrc=)", html) is None
+    assert 'src="/static/logs.js"' in html
+    assert '<a class="btn btn-outline btn-sm" href="/logs">Logs</a>' in index
+    assert logs_client.get("/api/logs", headers={"Host": "evil.test"}).status_code == 400
+
+
+def test_favicon_ico(env):
+    client, _, _ = env
+
+    with client.get("/favicon.ico") as r:  # a file response: close it
+        assert r.status_code == 200
+        assert r.mimetype == "image/svg+xml"
 
 
 def test_about_requires_trusted_host(env):

@@ -240,3 +240,19 @@ select.settings-input, .settings-number { width: 9rem; }
   .settings-grid { grid-template-columns: 1fr; gap: .25rem; }
   .settings-label { padding-top: .5rem; }
 }
+
+/* logs page */
+.log-toolbar { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-bottom: .5rem; }
+.log-control { display: flex; align-items: center; gap: .4rem; font-size: .875rem; }
+.log-control .input { width: auto; }
+.log-check { display: flex; align-items: center; gap: .35rem; font-size: .875rem; }
+.log-toolbar #refreshBtn { margin-left: auto; }
+.log-summary { margin-bottom: .5rem; }
+.log-table td { vertical-align: top; font-size: .8125rem; }
+.log-table .nowrap { white-space: nowrap; }
+.log-message { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+               white-space: pre-wrap; overflow-wrap: anywhere; }
+.log-level { font-weight: 600; }
+.log-debug .log-level { color: var(--muted); }
+.log-warning .log-level { color: var(--warning); }
+.log-error .log-level, .log-critical .log-level { color: var(--danger); }

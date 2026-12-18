@@ -64,6 +64,12 @@ if role == "web":
 
     check("database cannot be written", has_db and refused(write_db)[0])
     check("no secrets mounted", not os.path.exists("/run/secrets"))
+    has_worker_log = os.path.isdir("/logs-worker")
+    check("worker log volume is mounted", has_worker_log)
+    check(
+        "worker log volume is read-only",
+        has_worker_log and refused(lambda: write_file("/logs-worker/rc-probe"))[0],
+    )
 else:
     check(
         "cannot reach web",

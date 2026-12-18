@@ -55,7 +55,8 @@ the docs, the code is the fact: report the difference, do not silently "fix" eit
 - State-changing requests require the `X-Requested-By` header; `TRUSTED_HOSTS` on every route.
 - Logging (architecture, "Logging"): web and worker write to rotated files in `/logs` **and** stdout;
   one writing process per file (Gunicorn `workers=1`, file handlers only in the worker process);
-  each component mounts only its own log volume (`logs-<component>`).
+  each component writes only to its own log volume (`logs-<component>`); web mounts
+  `logs-worker` read-only for the Logs page and nothing else.
 - Never log or return secrets. Mask secret-looking names and URL credentials.
 - `CERT_NONE` handshakes are for reading certificates only; trust status comes from a separate
   verifying handshake. Never present an unverified chain as verified.
@@ -128,3 +129,4 @@ docs/                     architecture, roadmap, configuration, development, rel
 |---|---|---|---|
 | 2026-12-06 | Starlette `TrustedHostMiddleware` → Flask `TRUSTED_HOSTS` | Keep Flask (fewer changes, same control) | yes |
 | 2026-12-13 | Logs on a host bind mount `./logs/<component>` → a named volume per component (`logs-web`, `logs-worker`) | Docker creates a missing bind source as root, so a clean start failed for every user who skipped the `sudo install` step; named volumes get the image's owner (UID 10001) for any host user. Files, rotation and one volume per component stay | yes |
+| 2026-12-18 | Each component mounts only its own log volume → web also mounts `logs-worker` read-only | The Logs page shows the worker log, so reading the file exposes nothing the page does not already show. Writing stays with the worker | yes |

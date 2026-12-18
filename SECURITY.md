@@ -42,7 +42,8 @@ Further controls:
 ## Known limitations
 
 - **No authentication.** The UI and API are published on `127.0.0.1` only. Do not expose them
-  to a network until authentication and TLS are added (see the roadmap).
+  to a network until authentication and TLS are added (see the roadmap). Everyone who can open
+  the UI can also read the logs on the Logs page. Secrets are masked there as in the files.
 - edge is attached to a network with internet access, because Docker cannot publish a port
   from an internal network. HAProxy makes no outbound connections.
 - The SMTP password is a plain file in the `smtp-secret` volume (mode `0400`, read-only in the

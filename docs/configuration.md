@@ -137,5 +137,5 @@ These rarely need a change.
 | `RESULT_TTL_SECONDS` | `120` | Results nobody read are deleted after this |
 | `COMPOSE_FILE` | unset | `docker-compose.yml:docker-compose.dev.yml` builds the images from a checkout ([development.md](development.md)) |
 
-`DB_PATH`, `IPC_DIR`, `LOG_DIR`, `SMTP_PASSWORD_FILE` and `DOCKER_SUBNETS` are set by
-`docker-compose.yml` and must not be changed in `.env`.
+`DB_PATH`, `IPC_DIR`, `LOG_DIR`, `WORKER_LOG_DIR`, `SMTP_PASSWORD_FILE` and `DOCKER_SUBNETS`
+are set by `docker-compose.yml` and must not be changed in `.env`.

@@ -41,7 +41,7 @@ minutes and needs internet access for the tool images and the Nuclei templates.
 | Check | What passes |
 |---|---|
 | Container settings | Read-only root filesystem, all capabilities dropped, `no-new-privileges`, not privileged. Only edge publishes a port, on `127.0.0.1` |
-| Isolation | Inside each container: non-root, no capabilities, read-only root filesystem, no Docker socket. web cannot reach the internet, write the database or read secrets. The worker cannot reach web |
+| Isolation | Inside each container: non-root, no capabilities, read-only root filesystem, no Docker socket. web cannot reach the internet, write the database or the worker log, or read secrets. The worker cannot reach web |
 | OWASP ZAP baseline | No FAIL and no WARN except the accepted rules in `scripts/rc-checks/zap-rules.tsv`, each with its reason |
 | Nuclei | No finding of severity low or higher. Out-of-band tests are off, so no data about the target leaves the host |
 
