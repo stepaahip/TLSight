@@ -40,6 +40,7 @@ What each release delivers and what is planned next. Changes in detail are in
 - [x] Clear button and Esc for the search on the main page.
 - [x] A check cycle that was due while the host slept runs right after wake-up.
 - [x] `Permissions-Policy` and `Cross-Origin-Embedder-Policy` headers.
+- [x] Logs page: the newest worker, web and access log entries with a level filter and search.
 - [x] CI: Dockerfile lint (Hadolint). Images without setuid and setgid programs.
 - [x] Security checks of a running stack before each release candidate: OWASP ZAP baseline,
   Nuclei and a check that each container can reach only what it needs.
@@ -55,12 +56,11 @@ In order of priority:
 3. **Endpoint groups** instead of one long list, possibly with alert recipients per group.
 4. **Alert email templates:** edit the subject and body of each alert on the Settings page,
    with placeholders and a preview.
-5. **Log viewer** in the UI: recent worker and web log lines with a level filter and search.
-6. **Domain security checks** shown on the endpoint page: CAA, DNSSEC, HSTS, unexpected
+5. **Domain security checks** shown on the endpoint page: CAA, DNSSEC, HSTS, unexpected
    certificates in CT logs, and SPF, DMARC and MTA-STS for mail domains.
-7. **More options:** notification channels such as Slack and webhooks, alert thresholds per
+6. **More options:** notification channels such as Slack and webhooks, alert thresholds per
    endpoint, checks of STARTTLS services (SMTP, IMAP).
-8. **Kubernetes deployment** with a Helm chart.
+7. **Kubernetes deployment** with a Helm chart.
 
 ## Not planned
 

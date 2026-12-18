@@ -113,6 +113,7 @@ Each endpoint moves between the states `ok`, `expiring` (with the threshold), `e
 ## Logging
 
 web and worker write each line to the container output and to rotated files in their own log
-volume. edge logs only refused requests and errors. Each important event is one line with
+volume. Only the component itself writes to its volume. web also mounts the worker's log
+volume read-only, to show it on the Logs page. edge logs only refused requests and errors. Each important event is one line with
 `event=...` and its details. Secret-looking values and passwords in URLs are masked in logs,
 results and API errors.

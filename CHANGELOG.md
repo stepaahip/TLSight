@@ -10,6 +10,8 @@ A release is a git tag `vX.Y.Z` on `main`. Its section below becomes the GitHub 
 
 ### Added
 
+- **Logs** page with the newest 500 entries of the worker, web or access log, newest first,
+  with a minimum level, a search and a switch for health checks.
 - A × button in the search field clears the search. Esc does the same.
 
 ### Changed

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en" data-theme="{{ theme }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TLSight – logs</title>
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script src="{{ url_for('static', filename='common.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='logs.js') }}" defer></script>
+</head>
+<body>
+<main class="container">
+  <header class="page-header">
+    <h1><a href="/" class="brand" title="TLSight: TLS certificate expiry and trust monitor"><img src="{{ url_for('static', filename='logo.svg') }}" alt="" width="217" height="72"><span class="visually-hidden">TLSight</span></a></h1>
+    <div class="header-side">
+      <div class="muted small">{{ app_version }}</div>
+    </div>
+  </header>
+  <h2 class="page-title">Logs</h2>
+
+  <div id="message" class="message" role="status" hidden>
+    <span id="messageText"></span>
+    <button type="button" class="message-close" id="messageClose" aria-label="Close">×</button>
+  </div>
+
+  <section class="card">
+    <div class="log-toolbar" data-limit="{{ limit }}">
+      <label class="log-control">
+        <span>Log</span>
+        <select id="logSource" class="input input-sm">
+          <option value="worker">worker</option>
+          <option value="web">web</option>
+          <option value="access">access</option>
+        </select>
+      </label>
+      <label class="log-control">
+        <span>Level</span>
+        <select id="logLevel" class="input input-sm">
+          {% for level in levels %}<option value="{{ level }}"{% if level == "INFO" %} selected{% endif %}>{{ level }} and above</option>{% endfor %}
+        </select>
+      </label>
+      <div class="search">
+        <input id="searchInput" type="search" class="input input-sm"
+               placeholder="Search messages…" aria-label="Search">
+        <button type="button" class="search-clear" id="searchClear" hidden
+                title="Clear the search (Esc)" aria-label="Clear the search">×</button>
+      </div>
+      <label class="log-check" id="healthToggle" hidden>
+        <input type="checkbox" id="showHealth"> Show health checks
+      </label>
+      <button type="button" class="btn btn-outline btn-sm" id="refreshBtn">Refresh</button>
+    </div>
+    <div class="muted small log-summary" id="logSummary"></div>
+    <div class="table-wrap">
+      <table class="table log-table">
+        <thead><tr><th>Time (UTC)</th><th>Level</th><th>Logger</th><th>Message</th></tr></thead>
+        <tbody id="logRows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  {% include "_footer.html" %}
+</main>
+<button type="button" id="toTop" class="btn btn-secondary to-top" aria-label="Back to top">↑ Top</button>
+</body>
+</html>

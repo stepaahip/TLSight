@@ -49,6 +49,7 @@ services:
       - data:/data:ro
       - ipc:/ipc
       - logs-web:/logs # web's own log volume (app.log, access.log)
+      - logs-worker:/logs-worker:ro # the worker's log, read-only, for the Logs page
     networks: [app]
     depends_on:
       worker:

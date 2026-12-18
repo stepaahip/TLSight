@@ -13,7 +13,7 @@ import sqlite3
 import time
 from typing import Any
 
-from flask import Flask, Response, abort, g, jsonify, render_template, request
+from flask import Flask, Response, abort, g, jsonify, render_template, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 from tlsight.common import ipc
@@ -22,7 +22,7 @@ from tlsight.common.config import WebConfig, load_web_config
 from tlsight.common.db import connect_ro
 from tlsight.common.logs import ACCESS_LOGGER, log_startup, setup_access_log, setup_logging
 from tlsight.common.version import COPYRIGHT_HOLDER, FIRST_YEAR, PROJECT_URL, build_info
-from tlsight.web import certfiles, csvfile, metrics, queries, settings_view
+from tlsight.web import certfiles, csvfile, logview, metrics, queries, settings_view
 from tlsight.web.loglevel import LogLevelSync
 
 log = logging.getLogger("tlsight.web")
@@ -242,6 +242,32 @@ def create_app(config: WebConfig | None = None, *, configure_logging: bool = Tru
             import_max_rows=csvfile.IMPORT_MAX_ROWS,
             import_max_kib=csvfile.IMPORT_MAX_BYTES // 1024,
         )
+
+    @app.get("/logs")
+    def logs_page() -> str:
+        return render_template("logs.html", levels=logview.LEVELS, limit=logview.DEFAULT_LIMIT)
+
+    log_sources = logview.sources(config.log.dir, config.worker_log_dir)
+
+    @app.get("/api/logs")
+    def logs_api() -> Response | tuple[Response, int]:
+        name = request.args.get("source", "worker")
+        limit = request.args.get("limit", logview.DEFAULT_LIMIT, type=int)
+        if name not in log_sources:
+            return _error(f"source must be one of: {', '.join(log_sources)}", 400)
+        if not 1 <= limit <= logview.MAX_LIMIT:
+            return _error(f"limit must be 1-{logview.MAX_LIMIT}", 400)
+        try:
+            result = logview.read(log_sources[name], limit)
+        except OSError as exc:
+            log.warning("event=log_read_failed source=%s error=%r", name, exc.strerror)
+            return _error("the log file cannot be read", 503)
+        return jsonify({"source": name, **result})
+
+    # Browsers ask for /favicon.ico on pages without an icon link (/metrics, JSON).
+    @app.get("/favicon.ico")
+    def favicon() -> Response:
+        return send_from_directory(app.static_folder, "favicon.svg", mimetype="image/svg+xml")
 
     @app.get("/health")
     def health() -> tuple[Response, int]:
